@@ -1,445 +1,3261 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>ムイムイ・ダルメシアン</title>
-    
-    <style>
-        body, html {
-            margin: 0; padding: 0;
-            width: 100%; height: 100vh;
-            background-color: #e0f7fa; /* お散歩中のような爽やかな背景色 */
-            overflow: hidden;
-            
-            /* スマホの標準操作（スクロール、ズーム、戻るスワイプ等）を完全シャットアウト */
-            touch-action: none;
-            user-select: none;
-            -webkit-user-select: none;
-        }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#F7F0E2">
+  <title>ワンちゃんムイムイ</title>
+  <style>
+    /* =====================================================================
+       ベーススタイル & タッチ制御（スクロール・ズーム・長押しメニュー完全防止）
+       ===================================================================== */
+    :root {
+      --bg-paper: #F7F0E2;
+      --surface: rgba(255, 252, 245, 0.88);
+      --surface-strong: rgba(255, 253, 248, 0.96);
+      --border-warm: rgba(74, 55, 40, 0.14);
+      --ink: #4A3728;
+      --ink-muted: rgba(74, 55, 40, 0.62);
+      --accent-coral: #E06D53;
+      --accent-gold: #E8B44C;
+      --accent-leaf: #5A8F69;
+      --shadow-ui: 0 8px 22px rgba(74, 55, 40, 0.1), 0 2px 5px rgba(74, 55, 40, 0.05);
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+    }
 
-        /* 遊び方の説明テキスト */
-        .instructions {
-            position: absolute;
-            bottom: 30px; width: 100%;
-            text-align: center;
-            color: #555; font-family: sans-serif;
-            pointer-events: none;
-            line-height: 1.6;
-            z-index: 0;
-        }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
 
-        /* 
-           【高度な変形トリック】
-           指の角度に合わせて伸ばすため、3層のラッパーを使用します。
-           1. axis-rotator: 指と指の角度に合わせて回転
-           2. scaler: X軸方向に伸ばし、Y軸方向に縮める（体積維持）
-           3. counter-rotator: 犬本体が逆立ちしないように、元の角度に逆回転して戻す
-        */
-        #dog-positioner {
-            position: absolute;
-            left: 0; top: 0; width: 0; height: 0; /* 基準点は常に画面の左上。JSでTranslateして動かす */
-            z-index: 10;
-        }
-        
-        #dog-axis-rotator, #dog-scaler, #dog-counter-rotator, #dog-flipper {
-            position: absolute;
-            left: 0; top: 0; width: 0; height: 0;
-        }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg-paper);
+      color: var(--ink);
+      font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Yu Gothic UI", "BIZ UDPGothic", system-ui, -apple-system, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      overscroll-behavior: none;
+    }
 
-        /* ムイムイ終了時にバネのように元の形へ戻るトランジション */
-        .spring-back {
-            transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
+    #scene {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      cursor: grab;
+    }
 
-        /* 影をつけて立体感を出す */
-        #dog-flipper {
-            filter: drop-shadow(0 15px 15px rgba(0,0,0,0.15));
-            transition: filter 0.2s;
-        }
-        .is-touched #dog-flipper {
-            /* 持ち上げられた時のように影を濃く、遠くする */
-            filter: drop-shadow(0 25px 25px rgba(0,0,0,0.25));
-        }
+    #scene:active {
+      cursor: grabbing;
+    }
 
-        /* 共通設定（原点0,0を中心に配置） */
-        .part {
-            position: absolute;
-            background-color: #fcfcfc; /* 基本の白 */
-            border: 4px solid #222;    /* 2次元デフォルメ感のための太いフチ */
-            box-sizing: border-box;
-        }
+    /* =====================================================================
+       UIオーバーレイ（絵本クラフト調のコンパクトUI）
+       ===================================================================== */
+    .ui-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
 
-        /* 胴体 */
-        .body {
-            width: 140px; height: 90px;
-            left: -70px; top: -45px; /* 中心に寄せる */
-            border-radius: 60px 60px 50px 50px;
-            z-index: 5;
-            overflow: hidden; /* ブチ模様がはみ出ないように */
-        }
+    .top-bar {
+      position: absolute;
+      top: calc(12px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
 
-        /* 黒いブチ模様（ダルメシアンの特徴） */
-        .spot {
-            position: absolute;
-            background-color: #222;
-            border-radius: 50%;
-        }
-        .body .s1 { width: 35px; height: 25px; top: 10px; left: 15px; transform: rotate(15deg); }
-        .body .s2 { width: 45px; height: 35px; top: 45px; right: 20px; border-radius: 40% 60% 70% 30%; }
-        .body .s3 { width: 25px; height: 25px; bottom: 5px; left: 60px; }
-        .body .s4 { width: 15px; height: 15px; top: 25px; right: 10px; }
+    /* 左上：なかよしカウンター */
+    .stats-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1.5px solid var(--border-warm);
+      box-shadow: var(--shadow-ui);
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink);
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
 
-        /* 頭 */
-        .head {
-            width: 90px; height: 90px;
-            left: 15px; top: -85px;
-            border-radius: 50%;
-            z-index: 20;
-        }
-        .head .s5 { width: 30px; height: 40px; top: 10px; left: 10px; border-radius: 50% 30% 60% 40%; }
-        
-        /* 耳（黒） */
-        .ear {
-            width: 30px; height: 75px;
-            background-color: #222;
-            border-radius: 50% 50% 50% 50% / 20% 20% 80% 80%;
-            top: -70px;
-            border: none;
-        }
-        .ear.left { left: 15px; transform: rotate(20deg); z-index: 19; }
-        .ear.right { left: 80px; transform: rotate(-20deg); z-index: 21; }
+    .stats-pill.bump {
+      transform: scale(1.1);
+    }
 
-        /* 顔のパーツ */
-        .eye {
-            position: absolute;
-            width: 12px; height: 12px;
-            background-color: #222;
-            border-radius: 50%;
-            top: 40px;
-            transition: transform 0.2s;
-        }
-        .eye.left { left: 25px; }
-        .eye.right { left: 55px; }
-        .nose {
-            position: absolute;
-            width: 18px; height: 12px;
-            background-color: #222;
-            border-radius: 50% 50% 60% 60%;
-            top: 55px; left: 36px;
-        }
+    .stat-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-variant-numeric: tabular-nums;
+    }
 
-        /* 触られている時は目を細める */
-        .is-touched .eye { transform: scaleY(0.15); }
+    .stat-icon {
+      font-size: 14px;
+      line-height: 1;
+    }
 
-        /* 赤い首輪（ワンポイント） */
-        .collar {
-            position: absolute;
-            width: 60px; height: 16px;
-            background-color: #e63946;
-            border: 4px solid #222;
-            border-radius: 10px;
-            left: 20px; top: -30px;
-            transform: rotate(15deg);
-            z-index: 15;
-            box-sizing: border-box;
-        }
-        .collar-tag {
-            position: absolute;
-            width: 16px; height: 16px;
-            background-color: #ffd166;
-            border: 3px solid #222;
-            border-radius: 50%;
-            top: 8px; left: 25px;
-        }
+    .stat-heart {
+      color: #E06D53;
+    }
 
-        /* 尻尾 */
-        .tail {
-            width: 50px; height: 20px;
-            left: -110px; top: -35px;
-            border-radius: 20px 0 0 20px;
-            transform-origin: right center;
-            z-index: 3;
-        }
+    /* 右上：リセット＆設定ボタン */
+    .top-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
 
-        /* 脚 */
-        .leg {
-            width: 24px; height: 45px;
-            border-radius: 12px;
-            top: 25px;
-            transform-origin: center top;
-        }
-        .leg.back-left { left: -50px; z-index: 4; }
-        .leg.back-right { left: -30px; z-index: 6; }
-        .leg.front-left { left: 30px; z-index: 4; }
-        .leg.front-right { left: 50px; z-index: 6; }
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-warm);
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: var(--shadow-ui);
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
 
-        /* 脚の細かいブチ */
-        .leg::after {
-            content: ''; position: absolute;
-            width: 8px; height: 8px; background: #222;
-            border-radius: 50%; top: 15px; left: 4px;
-        }
+    .icon-btn:active {
+      transform: scale(0.92);
+      background: var(--surface-strong);
+    }
 
-        /* アイドル状態の歩行アニメーション */
-        @keyframes walk-front {
-            0% { transform: rotate(-25deg); }
-            100% { transform: rotate(25deg); }
-        }
-        @keyframes walk-back {
-            0% { transform: rotate(25deg); }
-            100% { transform: rotate(-25deg); }
-        }
-        @keyframes wag {
-            0% { transform: rotate(-10deg); }
-            100% { transform: rotate(30deg); }
-        }
+    .icon-btn svg {
+      width: 19px;
+      height: 19px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
 
-        /* 歩いている時だけアニメーションを適用 */
-        .is-walking .leg.front-left, .is-walking .leg.back-right { animation: walk-front 0.4s infinite alternate ease-in-out; }
-        .is-walking .leg.front-right, .is-walking .leg.back-left { animation: walk-back 0.4s infinite alternate ease-in-out; }
-        .is-walking .tail { animation: wag 0.3s infinite alternate ease-in-out; }
+    /* 設定ポップオーバー */
+    .settings-panel {
+      position: fixed;
+      top: calc(62px + var(--safe-top));
+      right: calc(12px + var(--safe-right));
+      width: min(312px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));
+      overflow-y: auto;
+      background: var(--surface-strong);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1.5px solid var(--border-warm);
+      border-radius: 22px;
+      box-shadow: 0 18px 40px rgba(74, 55, 40, 0.16), 0 4px 10px rgba(74, 55, 40, 0.06);
+      padding: 16px;
+      pointer-events: auto;
+      transform-origin: top right;
+      opacity: 0;
+      transform: translateY(-8px) scale(0.96);
+      visibility: hidden;
+      transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0.2s;
+      z-index: 30;
+    }
 
-        /* 持ち上げられた時は足がだらんと下がる */
-        .is-touched .leg { transform: rotate(10deg); transition: transform 0.2s; }
-        .is-touched .tail { transform: rotate(0deg); }
-        
-    </style>
+    .settings-panel.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      visibility: visible;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink-muted);
+      margin: 0 0 12px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .panel-group {
+      margin-bottom: 14px;
+    }
+
+    .panel-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .panel-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+
+    .choice-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+
+    .choice-btn {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      border: 1.5px solid var(--border-warm);
+      background: #FFFFFF;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 8px 9px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .choice-btn:active {
+      transform: scale(0.96);
+    }
+
+    .choice-btn.active {
+      border-color: var(--accent-coral);
+      background: #FFF6F3;
+      box-shadow: 0 2px 8px rgba(224, 109, 83, 0.18);
+    }
+
+    .swatch {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1.5px solid var(--ink);
+      flex-shrink: 0;
+    }
+
+    .softness-seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: rgba(74, 55, 40, 0.06);
+      padding: 4px;
+      border-radius: 12px;
+    }
+
+    .softness-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 4px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .softness-btn.active {
+      background: #FFFFFF;
+      color: var(--ink);
+      box-shadow: 0 2px 6px rgba(74, 55, 40, 0.1);
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      gap: 10px;
+    }
+
+    .toggle-row + .toggle-row {
+      border-top: 1px solid rgba(74, 55, 40, 0.07);
+    }
+
+    .toggle-text {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .toggle-note {
+      display: block;
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      margin-top: 1px;
+    }
+
+    .switch-btn {
+      position: relative;
+      width: 44px;
+      height: 26px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(74, 55, 40, 0.18);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.2s ease;
+      padding: 0;
+    }
+
+    .switch-btn::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.14);
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .switch-btn.on {
+      background: var(--accent-coral);
+    }
+
+    .switch-btn.on::after {
+      transform: translateX(18px);
+    }
+
+    /* 下部中央：サブ切替＆3モード切替ドック */
+    .bottom-dock {
+      position: absolute;
+      bottom: calc(12px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: max-content;
+      max-width: calc(100vw - 20px - var(--safe-left) - var(--safe-right));
+    }
+
+    .sub-dock {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 999px;
+      background: rgba(255, 252, 245, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border-warm);
+      box-shadow: 0 4px 12px rgba(74, 55, 40, 0.07);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .sub-dock.hidden {
+      display: none;
+    }
+
+    .sub-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .sub-btn.active {
+      background: #E06D53;
+      color: #FFFDF8;
+    }
+
+    .mode-dock {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px;
+      border-radius: 999px;
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1.5px solid var(--border-warm);
+      box-shadow: var(--shadow-ui);
+    }
+
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 9px 15px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
+    }
+
+    .mode-btn:active {
+      transform: scale(0.94);
+    }
+
+    .mode-btn.active {
+      background: var(--ink);
+      color: #FFFBF4;
+      box-shadow: 0 4px 12px rgba(74, 55, 40, 0.24);
+    }
+
+    .helper-caption {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      text-align: center;
+      letter-spacing: 0.02em;
+      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
+      padding: 0 10px;
+      transition: opacity 0.6s ease;
+    }
+
+    .helper-caption.faded {
+      opacity: 0.35;
+    }
+
+    @media (max-width: 390px) {
+      .stats-pill {
+        gap: 7px;
+        padding: 6px 10px;
+        font-size: 12px;
+      }
+      .mode-btn {
+        padding: 8px 12px;
+        font-size: 12px;
+      }
+      .helper-caption {
+        font-size: 10px;
+      }
+    }
+  </style>
 </head>
 <body>
+  <!-- メイン描画キャンバス -->
+  <canvas id="scene" aria-label="ワンちゃんムイムイ"></canvas>
 
-    <!-- 遊び方ガイド -->
-    <div class="instructions">
-        【ムイムイ・ダルメシアン】<br>
-        1本指：つかんで移動<br>
-        2本指：つまんで引っ張る（ムイムイ！）
+  <!-- UIオーバーレイ -->
+  <div class="ui-layer">
+    <div class="top-bar">
+      <!-- 左上：なかよしカウンター -->
+      <div class="stats-pill" id="statsPill" aria-live="polite">
+        <span class="stat-item" title="なかよしハート"><span class="stat-icon stat-heart">♥</span><span id="loveCount">0</span></span>
+        <span class="stat-item" title="あげたおやつ"><span class="stat-icon">🦴</span><span id="treatCount">0</span></span>
+        <span class="stat-item" title="ボールキャッチ"><span class="stat-icon">🎾</span><span id="catchCount">0</span></span>
+      </div>
+
+      <!-- 右上：リセット＆設定 -->
+      <div class="top-actions">
+        <button type="button" class="icon-btn" id="resetBtn" title="まんなかに戻す" aria-label="まんなかに戻す">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="settingsBtn" title="せってい" aria-label="せってい" aria-expanded="false" aria-controls="settingsPanel">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
     </div>
 
-    <div id="dog-positioner" class="is-walking">
-        <!-- 指の角度に合わせて回転する層 -->
-        <div id="dog-axis-rotator">
-            <!-- X/Yに伸縮する層（ここでゴムのような変形を作る） -->
-            <div id="dog-scaler" class="spring-back">
-                <!-- 逆回転して犬を直立に保つ層 -->
-                <div id="dog-counter-rotator">
-                    <!-- 進行方向に向かって反転する層 -->
-                    <div id="dog-flipper">
-                        
-                        <!-- 犬のパーツ群 -->
-                        <div class="part tail"></div>
-                        
-                        <div class="part leg back-left"></div>
-                        <div class="part leg back-right"></div>
-                        
-                        <div class="part body">
-                            <div class="spot s1"></div>
-                            <div class="spot s2"></div>
-                            <div class="spot s3"></div>
-                            <div class="spot s4"></div>
-                        </div>
-                        
-                        <div class="collar"><div class="collar-tag"></div></div>
-                        
-                        <div class="part leg front-left"></div>
-                        <div class="part leg front-right"></div>
-                        
-                        <div class="part ear left"></div>
-                        <div class="part ear right"></div>
-                        <div class="part head">
-                            <div class="eye left"></div>
-                            <div class="eye right"></div>
-                            <div class="nose"></div>
-                            <div class="spot s5"></div>
-                        </div>
-                        
-                    </div>
-                </div>
-            </div>
+    <!-- 設定ポップオーバー -->
+    <div class="settings-panel" id="settingsPanel" role="dialog" aria-label="せってい">
+      <div class="panel-title"><span>せってい</span></div>
+
+      <div class="panel-group">
+        <span class="panel-label">わんちゃん変更</span>
+        <div class="choice-grid" role="group" aria-label="わんちゃん変更">
+          <button type="button" class="choice-btn" data-breed="akashiba">
+            <span class="swatch" style="background: linear-gradient(135deg, #DF9A57 55%, #FFF5E4 56%);"></span>あかしば
+          </button>
+          <button type="button" class="choice-btn" data-breed="wataame">
+            <span class="swatch" style="background: #FFFFFF;"></span>わたあめ
+          </button>
+          <button type="button" class="choice-btn" data-breed="kuroshiba">
+            <span class="swatch" style="background: linear-gradient(135deg, #3E3636 55%, #D99B58 56%);"></span>くろしば
+          </button>
+          <button type="button" class="choice-btn" data-breed="corgi">
+            <span class="swatch" style="background: linear-gradient(135deg, #D88A44 55%, #FFF9EE 56%);"></span>こーぎー
+          </button>
         </div>
+      </div>
+
+      <div class="panel-group">
+        <span class="panel-label">おめかし変更</span>
+        <div class="choice-grid" role="group" aria-label="おめかし変更">
+          <button type="button" class="choice-btn" data-accessory="collar">
+            <span class="swatch" style="background: linear-gradient(135deg, #E05347 60%, #F6C851 61%);"></span>あか首輪
+          </button>
+          <button type="button" class="choice-btn" data-accessory="bandana">
+            <span class="swatch" style="background: #4D8B55;"></span>からくさ
+          </button>
+          <button type="button" class="choice-btn" data-accessory="ribbon">
+            <span class="swatch" style="background: #F4A6B8;"></span>リボン
+          </button>
+          <button type="button" class="choice-btn" data-accessory="none">
+            <span class="swatch" style="background: repeating-linear-gradient(45deg, #F0E8DA, #F0E8DA 4px, #FFFFFF 4px, #FFFFFF 8px);"></span>なし
+          </button>
+        </div>
+      </div>
+
+      <div class="panel-group">
+        <span class="panel-label">やわらかさ</span>
+        <div class="softness-seg" role="group" aria-label="やわらかさ">
+          <button type="button" class="softness-btn" data-softness="normal">ふつう</button>
+          <button type="button" class="softness-btn" data-softness="mochi">おもち</button>
+          <button type="button" class="softness-btn" data-softness="jelly">ぷるぷる</button>
+        </div>
+      </div>
+
+      <div class="panel-group">
+        <div class="toggle-row">
+          <div>
+            <span class="toggle-text">擬音テキスト</span>
+            <span class="toggle-note">「ぷに」「もぐ」「うっとり」など</span>
+          </div>
+          <button type="button" class="switch-btn on" id="togglePopText" role="switch" aria-checked="true" aria-label="擬音テキスト"></button>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <span class="toggle-text">バイブレーション</span>
+            <span class="toggle-note">対応端末のみ（音は鳴りません）</span>
+          </div>
+          <button type="button" class="switch-btn" id="toggleHaptics" role="switch" aria-checked="false" aria-label="バイブレーション"></button>
+        </div>
+      </div>
     </div>
 
-    <script>
-        // DOM要素の取得
-        const positioner = document.getElementById('dog-positioner');
-        const axisRotator = document.getElementById('dog-axis-rotator');
-        const scaler = document.getElementById('dog-scaler');
-        const counterRotator = document.getElementById('dog-counter-rotator');
-        const flipper = document.getElementById('dog-flipper');
+    <!-- 下部中央：ムイムイサブ切替＆3モードドック -->
+    <div class="bottom-dock">
+      <div class="sub-dock" id="muimuiSubDock" role="group" aria-label="ムイムイ操作切替">
+        <button type="button" class="sub-btn active" data-sub="auto">おまかせ</button>
+        <button type="button" class="sub-btn" data-sub="pet">なでなで</button>
+        <button type="button" class="sub-btn" data-sub="pinch">つまむ</button>
+      </div>
+      <div class="mode-dock" role="group" aria-label="遊びモード">
+        <button type="button" class="mode-btn active" data-mode="muimui"><span>🖐️</span>ムイムイ</button>
+        <button type="button" class="mode-btn" data-mode="treat"><span>🦴</span>おやつ</button>
+        <button type="button" class="mode-btn" data-mode="ball"><span>🎾</span>ボール</button>
+      </div>
+      <div class="helper-caption" id="helperCaption">タップ・なでなで・つまむ・2本指伸縮・フリックで転がるよ</div>
+    </div>
+  </div>
 
-        // 犬の位置と状態
-        let dogX = window.innerWidth / 2;
-        let dogY = window.innerHeight / 2;
-        let flipX = 1;
-        let touchState = 0; // 0: 離している, 1: 1本指(ドラッグ), 2: 2本指(ムイムイ)
+  <script>
+    (() => {
+      'use strict';
 
-        // ドラッグ用のオフセット
-        let dragOffsetX = 0, dragOffsetY = 0;
+      /* ===================================================================
+         1. 設定・犬種・アクセサリー定義 & 永続化 (localStorage)
+         =================================================================== */
+      const STORAGE_KEY = 'wanchan_muimui_shiba_v4';
 
-        // ピンチ（ムイムイ）用の状態
-        let baseDist = 1;
-        let pinchOffsetX = 0, pinchOffsetY = 0;
+      const SOFTNESS_PRESETS = {
+        normal: { kRest: 138, kNeighbor: 108, damping: 11.2, areaK: 34, grabGain: 0.92, maxDisp: 96 },
+        mochi:  { kRest: 84,  kNeighbor: 130, damping: 8.4,  areaK: 26, grabGain: 1.06, maxDisp: 124 },
+        jelly:  { kRest: 106, kNeighbor: 76,  damping: 5.0,  areaK: 30, grabGain: 1.02, maxDisp: 120 }
+      };
 
-        // 徘徊（お散歩）用の状態
-        let isWandering = true;
-        let targetX = dogX;
-        let targetY = dogY;
-        let resumeWanderTimer = null;
+      const BREEDS = {
+        akashiba: {
+          name: 'あかしば',
+          body: '#DF9A57',
+          shadow: '#CA8442',
+          backLimb: '#CE8948',
+          outline: '#4A3728',
+          urajiro: '#FFF5E4',
+          eyebrow: '#FFF5E4',
+          cheekDot: null,
+          earType: 'pointy',      // ピンと立った丸みのある三角耳
+          earFill: '#D9904B',
+          earBack: '#C47E3E',
+          earInner: '#F4C5B4',
+          tailType: 'curly',      // くるんと巻き尻尾
+          fluffy: false,
+          corgiChest: false,
+          whitePaws: false,
+          cheekColor: 'rgba(242, 146, 152, 0.42)'
+        },
+        wataame: {
+          name: 'わたあめ',
+          body: '#FFFFFF',
+          shadow: '#F0E9DF',
+          backLimb: '#F5EFE7',
+          outline: '#4A3728',
+          urajiro: null,
+          eyebrow: null,
+          cheekDot: null,
+          earType: 'floppy',      // ふわふわ垂れ耳
+          earFill: '#FFFFFF',
+          earBack: '#F5EFE7',
+          earInner: '#F9DCE0',
+          tailType: 'puff',       // まあるい綿毛尻尾
+          fluffy: true,
+          corgiChest: false,
+          whitePaws: false,
+          cheekColor: 'rgba(246, 162, 174, 0.52)'
+        },
+        kuroshiba: {
+          name: 'くろしば',
+          body: '#3E3636',
+          shadow: '#2D2626',
+          backLimb: '#322B2B',
+          outline: '#2A201A',
+          urajiro: '#FFF5E4',
+          eyebrow: '#D99B58',
+          cheekDot: '#D99B58',
+          earType: 'pointy',
+          earFill: '#3E3636',
+          earBack: '#2F2828',
+          earInner: '#8F6A5D',
+          tailType: 'curly',
+          fluffy: false,
+          corgiChest: false,
+          whitePaws: false,
+          cheekColor: 'rgba(232, 136, 130, 0.34)'
+        },
+        corgi: {
+          name: 'こーぎー',
+          body: '#D88A44',
+          shadow: '#C27736',
+          backLimb: '#C67B39',
+          outline: '#4A3728',
+          urajiro: '#FFF9EE',
+          eyebrow: null,
+          cheekDot: null,
+          earType: 'corgi',       // 少し大きめのピンと立った耳
+          earFill: '#D4843F',
+          earBack: '#BE7332',
+          earInner: '#F4C5B4',
+          tailType: 'stub',       // ぷりっとした短い尻尾
+          fluffy: false,
+          corgiChest: true,
+          whitePaws: true,
+          cheekColor: 'rgba(242, 146, 152, 0.42)'
+        }
+      };
 
-        // 初期位置の設定
-        positioner.style.transform = `translate(${dogX}px, ${dogY}px)`;
+      const ACCESSORIES = ['collar', 'bandana', 'ribbon', 'none'];
 
-        // --- タッチイベント処理 ---
-        const touchOptions = { passive: false };
+      const MODE_CAPTIONS = {
+        muimui: 'タップ・なでなで・つまむ・2本指伸縮・フリックで転がるよ',
+        treat: 'タップでおやつを落とす／ドラッグで「待て」焦らし遊び！',
+        ball: 'ボールをつかんでスワイプ投げ！キャッチして持ってきてくれるよ'
+      };
 
-        document.addEventListener('touchstart', (e) => {
-            e.preventDefault(); // 画面スクロール等を完全に禁止
-            
-            // 触られたらお散歩を一時停止
-            isWandering = false;
-            clearTimeout(resumeWanderTimer);
-            positioner.classList.remove('is-walking');
-            positioner.classList.add('is-touched');
+      const defaultSettings = {
+        loveCount: 0,
+        treatCount: 0,
+        catchCount: 0,
+        breed: 'akashiba',
+        accessory: 'collar',
+        softness: 'mochi',
+        showPopText: true,
+        haptics: false
+      };
 
-            if (e.touches.length === 1) {
-                // 1本指：ドラッグモード
-                touchState = 1;
-                dragOffsetX = dogX - e.touches[0].clientX;
-                dragOffsetY = dogY - e.touches[0].clientY;
-                
-                // 変形をリセット（即座に戻すためにspring-backを付与）
-                scaler.classList.add('spring-back');
-                scaler.style.transform = `scale(1, 1)`;
-                
-            } else if (e.touches.length === 2) {
-                // 2本指：ムイムイ（ピンチ）モード
-                touchState = 2;
-                
-                // バネの動きを消して指に完全追従させる
-                scaler.classList.remove('spring-back');
-                
-                // 2本指の中間点を計算（ここを中心に引っ張れるようにする）
-                const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-                const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-                pinchOffsetX = dogX - midX;
-                pinchOffsetY = dogY - midY;
-                
-                // 初期距離を記録
-                const dx = e.touches[1].clientX - e.touches[0].clientX;
-                const dy = e.touches[1].clientY - e.touches[0].clientY;
-                baseDist = Math.hypot(dx, dy) || 1;
-            }
-        }, touchOptions);
+      function loadSettings() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return { ...defaultSettings };
+          const p = JSON.parse(raw);
+          return {
+            loveCount: Number.isFinite(p.loveCount) ? Math.max(0, Math.floor(p.loveCount)) : 0,
+            treatCount: Number.isFinite(p.treatCount) ? Math.max(0, Math.floor(p.treatCount)) : 0,
+            catchCount: Number.isFinite(p.catchCount) ? Math.max(0, Math.floor(p.catchCount)) : 0,
+            breed: BREEDS[p.breed] ? p.breed : 'akashiba',
+            accessory: ACCESSORIES.includes(p.accessory) ? p.accessory : 'collar',
+            softness: SOFTNESS_PRESETS[p.softness] ? p.softness : 'mochi',
+            showPopText: typeof p.showPopText === 'boolean' ? p.showPopText : true,
+            haptics: typeof p.haptics === 'boolean' ? p.haptics : false
+          };
+        } catch (err) {
+          return { ...defaultSettings };
+        }
+      }
 
-        document.addEventListener('touchmove', (e) => {
-            e.preventDefault();
+      function saveSettings() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+        } catch (err) {
+          // ignore
+        }
+      }
 
-            if (touchState === 1 && e.touches.length === 1) {
-                // ドラッグ処理：指に合わせて位置を移動
-                dogX = e.touches[0].clientX + dragOffsetX;
-                dogY = e.touches[0].clientY + dragOffsetY;
-                positioner.style.transform = `translate(${dogX}px, ${dogY}px)`;
-                
-            } else if (touchState === 2 && e.touches.length >= 2) {
-                // ムイムイ処理：指に合わせて位置・角度・伸縮を計算
-                
-                // 位置の移動（2本指の中間点についてくる）
-                const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-                const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-                dogX = midX + pinchOffsetX;
-                dogY = midY + pinchOffsetY;
-                positioner.style.transform = `translate(${dogX}px, ${dogY}px)`;
+      const settings = loadSettings();
 
-                // 2本指の距離と角度を計算
-                const dx = e.touches[1].clientX - e.touches[0].clientX;
-                const dy = e.touches[1].clientY - e.touches[0].clientY;
-                const currentDist = Math.hypot(dx, dy);
-                const angle = Math.atan2(dy, dx) * (180 / Math.PI); // 角度（度数法）
+      function vibrate(ms) {
+        if (!settings.haptics) return;
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(ms);
+          }
+        } catch (err) {
+          // ignore
+        }
+      }
 
-                // 伸びる割合を計算 (0.4倍 〜 最大2.5倍 まで制限)
-                let stretchX = currentDist / baseDist;
-                stretchX = Math.max(0.4, Math.min(stretchX, 2.5));
-                
-                // 体積を維持するための計算（Xが伸びたらYは縮む）
-                const stretchY = 1 / stretchX;
-
-                // 【変形マジックの適用】
-                // 1. 指の角度に全体を向ける
-                axisRotator.style.transform = `rotate(${angle}deg)`;
-                // 2. その角度に向かってX/Yを伸縮させる
-                scaler.style.transform = `scale(${stretchX}, ${stretchY})`;
-                // 3. 犬の絵自体が回転してしまわないよう、中身だけ逆回転させる
-                counterRotator.style.transform = `rotate(${-angle}deg)`;
-            }
-        }, touchOptions);
-
-        const endTouch = (e) => {
-            e.preventDefault();
-            
-            if (e.touches.length === 0) {
-                // 全ての指が離れた時：ポヨンと元に戻る
-                touchState = 0;
-                positioner.classList.remove('is-touched');
-                
-                // 伸縮を1倍に戻す（角度は維持したままなので、自然に縮むように見えます）
-                scaler.classList.add('spring-back');
-                scaler.style.transform = `scale(1, 1)`;
-
-                // 数秒後に自動でお散歩を再開
-                resumeWanderTimer = setTimeout(() => {
-                    targetX = dogX;
-                    targetY = dogY;
-                    isWandering = true;
-                    positioner.classList.add('is-walking');
-                }, 1500);
-
-            } else if (e.touches.length === 1) {
-                // 2本指から1本指になった時（ドラッグにシームレスに移行）
-                touchState = 1;
-                dragOffsetX = dogX - e.touches[0].clientX;
-                dragOffsetY = dogY - e.touches[0].clientY;
-                
-                scaler.classList.add('spring-back');
-                scaler.style.transform = `scale(1, 1)`;
-            }
+      /* ===================================================================
+         2. 乱数・ユーティリティ
+         =================================================================== */
+      function createRng(seed) {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
         };
+      }
 
-        document.addEventListener('touchend', endTouch, touchOptions);
-        document.addEventListener('touchcancel', endTouch, touchOptions);
+      const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const hypot = (dx, dy) => Math.hypot(dx, dy);
 
+      /* ===================================================================
+         3. キャンバス & クラフト紙テクスチャ初期化
+         =================================================================== */
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      let paperPattern = null;
 
-        // --- お散歩（徘徊）アニメーションループ ---
-        function wander() {
-            if (isWandering) {
-                const dx = targetX - dogX;
-                const dy = targetY - dogY;
-                const dist = Math.hypot(dx, dy);
+      function createPaperTexture() {
+        const off = document.createElement('canvas');
+        off.width = 140;
+        off.height = 140;
+        const octx = off.getContext('2d');
 
-                if (dist < 10) {
-                    // 目的地に到着したら、画面内のランダムな新しい場所を目的地に設定
-                    const padding = 100;
-                    targetX = padding + Math.random() * (window.innerWidth - padding * 2);
-                    targetY = padding + Math.random() * (window.innerHeight - padding * 2);
-                } else {
-                    // 目的地に向かってトコトコ歩く
-                    const speed = 1.0;
-                    dogX += (dx / dist) * speed;
-                    dogY += (dy / dist) * speed;
-                    
-                    // 進んでいる方向（左右）に合わせて反転させる
-                    flipX = dx > 0 ? 1 : -1;
-                    flipper.style.transform = `scaleX(${flipX})`;
-                    
-                    // 位置を更新
-                    positioner.style.transform = `translate(${dogX}px, ${dogY}px)`;
-                }
-            }
-            // 次のフレームを要求
-            requestAnimationFrame(wander);
+        // 微細なクラフト紙グレイン
+        const img = octx.createImageData(140, 140);
+        const data = img.data;
+        const rng = createRng(2026);
+        for (let i = 0; i < data.length; i += 4) {
+          const r = rng();
+          const dark = r > 0.52;
+          data[i] = dark ? 115 : 255;
+          data[i + 1] = dark ? 94 : 250;
+          data[i + 2] = dark ? 72 : 240;
+          data[i + 3] = Math.floor(rng() * 10);
+        }
+        octx.putImageData(img, 0, 0);
+
+        // さりげない木目風の横ライン
+        octx.strokeStyle = 'rgba(138, 108, 78, 0.045)';
+        octx.lineWidth = 1;
+        for (let y = 18; y < 140; y += 35) {
+          octx.beginPath();
+          octx.moveTo(0, y);
+          octx.bezierCurveTo(45, y - 2, 95, y + 2, 140, y);
+          octx.stroke();
+        }
+        paperPattern = ctx.createPattern(off, 'repeat');
+      }
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        canvas.style.width = `${viewW}px`;
+        canvas.style.height = `${viewH}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const padX = Math.min(105, viewW * 0.24);
+        const padTop = Math.min(105, viewH * 0.19);
+        const padBottom = Math.min(155, viewH * 0.26);
+        dog.x = clamp(dog.x, padX, Math.max(padX, viewW - padX));
+        dog.y = clamp(dog.y, padTop, Math.max(padTop, viewH - padBottom));
+      }
+
+      createPaperTexture();
+
+      /* ===================================================================
+         4. ワンちゃんモデル（ソフトボディ外周30頂点 + おめかし・耳・尻尾・表情）
+         =================================================================== */
+      const BODY_RX = 88;
+      const BODY_RY = 66;
+      const MESH_COUNT = 30;
+
+      const dog = {
+        x: viewW * 0.5,
+        y: viewH * 0.5,
+        vx: 0,
+        vy: 0,
+        z: 0,
+        vz: 0,
+        tilt: 0,
+        tiltV: 0,
+        rollAngle: 0,
+        rollVel: 0,
+        facing: 1,
+        targetFacing: 1,
+        chubbiness: 0,
+
+        expression: 'normal', // normal, happy, squished, surprised, eating, excited, sleepy, dizzy
+        expressionTimer: 0,
+        blinkTimer: 2.6,
+        blinkAmount: 0,
+        gazeX: 0,
+        gazeY: 0,
+        tongueOut: 0,
+        blush: 0.35,
+        breathPhase: 0,
+        chewPhase: 0,
+
+        aiState: 'walk', // walk, idle, sit, sleep
+        aiTimer: 2.4,
+        targetX: viewW * 0.5,
+        targetY: viewH * 0.5,
+        walkPhase: 0,
+        sitAmount: 0,
+        sleepAmount: 0,
+        idleTimeSinceTouch: 2.0,
+        hasUserTarget: false,
+        zzzTimer: 0,
+
+        holdSquish: 0,
+
+        // おめかし（鈴・バンダナ・リボン）の振り子物理
+        accAngle: 0,
+        accVel: 0,
+
+        // 尻尾物理
+        tailAngle: 0,
+        tailVel: 0,
+        tailWagTimer: 0,
+        tailWagBurst: 0,
+
+        // 耳物理（左右）
+        ears: [
+          { side: -1, angle: 0, vel: 0, stretchX: 0, stretchY: 0, sVelX: 0, sVelY: 0, grabPointerId: null, twitch: 0 },
+          { side:  1, angle: 0, vel: 0, stretchX: 0, stretchY: 0, sVelX: 0, sVelY: 0, grabPointerId: null, twitch: 0 }
+        ],
+
+        verts: []
+      };
+
+      function buildSoftBodyMesh() {
+        dog.verts = [];
+        for (let i = 0; i < MESH_COUNT; i++) {
+          const theta = (i / MESH_COUNT) * Math.PI * 2;
+          const cosT = Math.cos(theta);
+          const sinT = Math.sin(theta);
+
+          let rx = BODY_RX;
+          let ry = BODY_RY;
+          if (sinT < 0) ry *= 1.04;
+          if (sinT > 0.25) ry *= 0.94;
+          const plump = 1 + 0.055 * Math.cos(4 * theta);
+          dog.verts.push({
+            theta,
+            restX: cosT * rx * plump,
+            restY: sinT * ry * plump,
+            dx: 0,
+            dy: 0,
+            vx: 0,
+            vy: 0
+          });
+        }
+      }
+
+      buildSoftBodyMesh();
+
+      /* ===================================================================
+         5. モード・おやつ・ボールの状態モデル
+         =================================================================== */
+      let activeMode = 'muimui'; // 'muimui' | 'treat' | 'ball'
+      let muimuiSubMode = 'auto'; // 'auto' | 'pet' | 'pinch'
+
+      // --- おやつ（骨ビスケット、カリカリ、いちごケーキ、焼きいも） ---
+      const TREAT_TYPES = ['bone', 'kibble', 'cake', 'sweetpotato'];
+      const treats = [];
+      let heldTreat = null;
+      let eatingTreat = null;
+      let nextTreatId = 1;
+
+      function createTreat(x, y, held = false) {
+        const type = TREAT_TYPES[Math.floor(Math.random() * TREAT_TYPES.length)];
+        return {
+          id: nextTreatId++,
+          type,
+          x,
+          y,
+          vx: 0,
+          vy: 0,
+          z: held ? 24 : 75,
+          vz: held ? 0 : 120,
+          rot: (Math.random() - 0.5) * 0.55,
+          rotV: (Math.random() - 0.5) * 4,
+          state: held ? 'held' : 'falling',
+          bites: 0,
+          chewTimer: 0
+        };
+      }
+
+      // --- ボール ---
+      const ball = {
+        active: false,
+        x: viewW * 0.5,
+        y: viewH * 0.72,
+        vx: 0,
+        vy: 0,
+        z: 0,
+        vz: 0,
+        r: 20,
+        rot: 0,
+        state: 'idle', // 'idle' | 'held' | 'flying' | 'carried'
+        grabPointerId: null,
+        fetchState: 'wait', // 'wait' | 'chase' | 'return'
+        hitCooldown: 0
+      };
+
+      function spawnBallForPlay() {
+        ball.active = true;
+        ball.x = viewW * 0.5;
+        ball.y = Math.min(viewH - 140, viewH * 0.72);
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.z = 55;
+        ball.vz = 110;
+        ball.rot = 0;
+        ball.state = 'idle';
+        ball.grabPointerId = null;
+        ball.fetchState = 'wait';
+        ball.hitCooldown = 0;
+        dog.expression = 'excited';
+        dog.expressionTimer = 1.2;
+        dog.tailWagBurst = 1.2;
+        spawnPopText(dog.x, dog.y - 78, 'わくっ');
+      }
+
+      /* ===================================================================
+         6. ソフトボディ変形補間・座標変換
+         =================================================================== */
+      function getScale() {
+        return 1 + dog.chubbiness;
+      }
+
+      function sampleDeform(localX, localY) {
+        let sumW = 0;
+        let sumDx = 0;
+        let sumDy = 0;
+        let ddxX = 0;
+        let ddyY = 0;
+        const sigmaSq = 2 * 56 * 56;
+        for (let i = 0; i < MESH_COUNT; i++) {
+          const v = dog.verts[i];
+          const rx = localX - v.restX;
+          const ry = localY - v.restY;
+          const w = Math.exp(-(rx * rx + ry * ry) / sigmaSq) + 0.002;
+          sumW += w;
+          sumDx += w * v.dx;
+          sumDy += w * v.dy;
+          ddxX += w * (v.dx * Math.sign(v.restX || 1));
+          ddyY += w * (v.dy * Math.sign(v.restY || 1));
+        }
+        const dx = sumDx / sumW;
+        const dy = sumDy / sumW;
+        const sx = clamp(1 + (ddxX / sumW) / 115, 0.72, 1.48);
+        const sy = clamp(1 + (ddyY / sumW) / 96, 0.72, 1.48);
+        return { x: localX + dx, y: localY + dy, dx, dy, sx, sy };
+      }
+
+      function screenToLocal(sx, sy) {
+        const sc = getScale();
+        const fx = Math.abs(dog.facing) < 0.08 ? (dog.facing < 0 ? -0.08 : 0.08) : dog.facing;
+        const relX = (sx - dog.x) / sc;
+        const relY = (sy - (dog.y - dog.z)) / sc;
+        const ang = -(dog.tilt + dog.rollAngle);
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        const rx = relX * cos - relY * sin;
+        const ry = relX * sin + relY * cos;
+        return { x: rx / fx, y: ry };
+      }
+
+      function localToScreen(lx, ly) {
+        const sc = getScale();
+        const rx = lx * dog.facing * sc;
+        const ry = ly * sc;
+        const ang = dog.tilt + dog.rollAngle;
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        return {
+          x: dog.x + (rx * cos - ry * sin),
+          y: (dog.y - dog.z) + (rx * sin + ry * cos)
+        };
+      }
+
+      function getEarAnchorLocal(side) {
+        const breed = BREEDS[settings.breed] || BREEDS.akashiba;
+        if (breed.earType === 'floppy') {
+          return sampleDeform(side === -1 ? 56 : 16, -48);
+        }
+        return sampleDeform(side === -1 ? 54 : 18, -54);
+      }
+
+      function hitTestEar(sx, sy) {
+        const breed = BREEDS[settings.breed] || BREEDS.akashiba;
+        const local = screenToLocal(sx, sy);
+        for (let i = 1; i >= 0; i--) {
+          const ear = dog.ears[i];
+          const anchor = getEarAnchorLocal(ear.side);
+          const dirY = breed.earType === 'floppy' ? 24 : -26;
+          const tipX = anchor.x + ear.stretchX + Math.sin(ear.angle) * 24;
+          const tipY = anchor.y + ear.stretchY + dirY;
+          if (hypot(local.x - anchor.x, local.y - anchor.y) < 32 || hypot(local.x - tipX, local.y - tipY) < 34) {
+            return i;
+          }
+        }
+        return -1;
+      }
+
+      function hitTestDog(sx, sy) {
+        const local = screenToLocal(sx, sy);
+        const nx = local.x / (BODY_RX + 22);
+        const ny = local.y / (BODY_RY + 22);
+        return (nx * nx + ny * ny) <= 1.05 || hitTestEar(sx, sy) !== -1;
+      }
+
+      function applyLocalImpulse(localX, localY, impX, impY, radius = 58) {
+        const sigmaSq = 2 * radius * radius;
+        for (let i = 0; i < MESH_COUNT; i++) {
+          const v = dog.verts[i];
+          const cx = v.restX + v.dx;
+          const cy = v.restY + v.dy;
+          const w = Math.exp(-((localX - cx) ** 2 + (localY - cy) ** 2) / sigmaSq);
+          v.vx += impX * w;
+          v.vy += impY * w;
+        }
+      }
+
+      /* ===================================================================
+         7. パーティクル・擬音文字・カウンター更新
+         =================================================================== */
+      const particles = [];
+      const popTexts = [];
+      const touchRings = [];
+      let lastPopTime = 0;
+
+      function spawnPopText(x, y, text, color = '#4A3728') {
+        if (!settings.showPopText) return;
+        const now = performance.now();
+        if (now - lastPopTime < 140) return;
+        lastPopTime = now;
+        popTexts.push({
+          x,
+          y,
+          text,
+          color,
+          vy: -44,
+          life: 0,
+          maxLife: 0.82,
+          rot: (Math.random() - 0.5) * 0.22,
+          scale: 0.65
+        });
+      }
+
+      function spawnHeart(x, y, big = false) {
+        particles.push({
+          type: 'heart',
+          x: x + (Math.random() - 0.5) * 26,
+          y: y + (Math.random() - 0.5) * 14,
+          vx: (Math.random() - 0.5) * 42,
+          vy: -(48 + Math.random() * 44),
+          size: big ? 11 + Math.random() * 5 : 7 + Math.random() * 5,
+          life: 0,
+          maxLife: 0.9 + Math.random() * 0.45,
+          color: Math.random() > 0.35 ? '#E06D53' : '#F4A2A8',
+          sway: Math.random() * Math.PI * 2
+        });
+      }
+
+      function spawnSparkle(x, y) {
+        particles.push({
+          type: 'sparkle',
+          x: x + (Math.random() - 0.5) * 32,
+          y: y + (Math.random() - 0.5) * 22,
+          vx: (Math.random() - 0.5) * 56,
+          vy: -24 - Math.random() * 46,
+          size: 4 + Math.random() * 5,
+          life: 0,
+          maxLife: 0.55 + Math.random() * 0.3,
+          color: Math.random() > 0.5 ? '#F6C851' : '#FFFFFF',
+          rot: Math.random() * Math.PI
+        });
+      }
+
+      function spawnCrumb(x, y, color = '#D99B58') {
+        particles.push({
+          type: 'crumb',
+          x: x + (Math.random() - 0.5) * 18,
+          y: y + (Math.random() - 0.5) * 12,
+          vx: (Math.random() - 0.5) * 95,
+          vy: -35 - Math.random() * 65,
+          size: 2.5 + Math.random() * 3,
+          life: 0,
+          maxLife: 0.55 + Math.random() * 0.25,
+          color
+        });
+      }
+
+      function spawnZzz(x, y) {
+        particles.push({
+          type: 'zzz',
+          x,
+          y,
+          vx: 14,
+          vy: -26,
+          size: 13,
+          life: 0,
+          maxLife: 1.5,
+          color: '#7A6758'
+        });
+      }
+
+      function spawnRing(x, y, color = 'rgba(224, 109, 83, 0.5)') {
+        touchRings.push({ x, y, r: 8, maxR: 38, life: 0, maxLife: 0.38, color });
+      }
+
+      function spawnDust(x, y) {
+        particles.push({
+          type: 'dust',
+          x: x + (Math.random() - 0.5) * 24,
+          y: y + (Math.random() - 0.5) * 6,
+          vx: (Math.random() - 0.5) * 46,
+          vy: -12 - Math.random() * 20,
+          size: 5 + Math.random() * 6,
+          life: 0,
+          maxLife: 0.48,
+          color: 'rgba(198, 180, 158, 0.6)'
+        });
+      }
+
+      const statsPillEl = document.getElementById('statsPill');
+      const loveCountEl = document.getElementById('loveCount');
+      const treatCountEl = document.getElementById('treatCount');
+      const catchCountEl = document.getElementById('catchCount');
+
+      function updateStatsUI(bump = false) {
+        loveCountEl.textContent = String(settings.loveCount);
+        treatCountEl.textContent = String(settings.treatCount);
+        catchCountEl.textContent = String(settings.catchCount);
+        if (bump) {
+          statsPillEl.classList.remove('bump');
+          void statsPillEl.offsetWidth;
+          statsPillEl.classList.add('bump');
+          setTimeout(() => statsPillEl.classList.remove('bump'), 180);
+        }
+      }
+      updateStatsUI(false);
+
+      function addStat(key, amount = 1) {
+        settings[key] += amount;
+        updateStatsUI(true);
+        saveSettings();
+      }
+
+      let helperInteractionCount = 0;
+      const helperCaptionEl = document.getElementById('helperCaption');
+      function markInteraction() {
+        helperInteractionCount++;
+        if (helperInteractionCount >= 4) {
+          helperCaptionEl.classList.add('faded');
+        }
+      }
+
+      /* ===================================================================
+         8. マルチタッチ・ジェスチャーエンジン（3モード＋サブ切替統合）
+         =================================================================== */
+      const pointers = new Map();
+      let holdTimer = null;
+      let isHoldingTop = false;
+      let lastPetHeartTime = 0;
+      let petStrokeAccum = 0;
+
+      const preventTouch = (e) => {
+        if (e.cancelable) e.preventDefault();
+      };
+      canvas.addEventListener('touchstart', preventTouch, { passive: false });
+      canvas.addEventListener('touchmove', preventTouch, { passive: false });
+      canvas.addEventListener('touchend', preventTouch, { passive: false });
+      canvas.addEventListener('touchcancel', preventTouch, { passive: false });
+      canvas.addEventListener('gesturestart', preventTouch, { passive: false });
+
+      function computeGrabWeights(localX, localY, radius = 64) {
+        const weights = new Array(MESH_COUNT);
+        const sigmaSq = 2 * radius * radius;
+        for (let i = 0; i < MESH_COUNT; i++) {
+          const v = dog.verts[i];
+          const cx = v.restX + v.dx;
+          const cy = v.restY + v.dy;
+          weights[i] = Math.exp(-((localX - cx) ** 2 + (localY - cy) ** 2) / sigmaSq);
+        }
+        return weights;
+      }
+
+      function clearHoldTimer() {
+        if (holdTimer !== null) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+        isHoldingTop = false;
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (settingsPanel.classList.contains('open')) {
+          closeSettingsPanel();
+        }
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (err) {
+          // ignore
         }
 
-        // お散歩開始
-        wander();
+        const x = e.clientX;
+        const y = e.clientY;
+        const now = performance.now();
+        markInteraction();
 
-    </script>
+        const state = {
+          id: e.pointerId,
+          startX: x,
+          startY: y,
+          x,
+          y,
+          lastX: x,
+          lastY: y,
+          vx: 0,
+          vy: 0,
+          startTime: now,
+          lastTime: now,
+          totalDist: 0,
+          hitDog: false,
+          role: 'floor',
+          earIdx: -1,
+          anchorLocalX: 0,
+          anchorLocalY: 0,
+          grabWeights: null
+        };
+
+        if (activeMode === 'treat') {
+          if (!heldTreat && treats.length < 6) {
+            const t = createTreat(x, y, true);
+            treats.push(t);
+            heldTreat = t;
+            state.role = 'treat';
+            dog.sleepAmount = 0;
+            dog.idleTimeSinceTouch = 0;
+            spawnRing(x, y, 'rgba(232, 180, 76, 0.55)');
+          }
+          pointers.set(e.pointerId, state);
+          return;
+        }
+
+        if (activeMode === 'ball') {
+          const distBall = hypot(x - ball.x, y - (ball.y - ball.z));
+          if (ball.active && ball.state !== 'carried' && distBall < 54) {
+            ball.state = 'held';
+            ball.grabPointerId = e.pointerId;
+            ball.vx = 0;
+            ball.vy = 0;
+            ball.vz = 0;
+            ball.z = 22;
+            ball.fetchState = 'wait';
+            state.role = 'ball';
+            dog.sleepAmount = 0;
+            dog.expression = 'excited';
+            dog.expressionTimer = 1.0;
+            dog.tailWagBurst = 1.0;
+            spawnRing(ball.x, ball.y - ball.z, 'rgba(90, 143, 105, 0.55)');
+            pointers.set(e.pointerId, state);
+            return;
+          }
+        }
+
+        const hitDog = hitTestDog(x, y);
+        state.hitDog = hitDog;
+        if (hitDog) {
+          const local = screenToLocal(x, y);
+          const earIdx = hitTestEar(x, y);
+          state.anchorLocalX = local.x;
+          state.anchorLocalY = local.y;
+
+          dog.idleTimeSinceTouch = 0;
+          dog.hasUserTarget = false;
+          dog.sitAmount *= 0.6;
+          dog.sleepAmount = 0;
+
+          if (pointers.size >= 1) {
+            // 2本指マルチタッチは常にムイムイ伸縮へ
+            clearHoldTimer();
+            state.role = 'pinch';
+            state.grabWeights = computeGrabWeights(local.x, local.y, 68);
+            for (const other of pointers.values()) {
+              if (other.hitDog && other.role !== 'ear') {
+                const ol = screenToLocal(other.x, other.y);
+                other.role = 'pinch';
+                other.anchorLocalX = ol.x;
+                other.anchorLocalY = ol.y;
+                other.grabWeights = computeGrabWeights(ol.x, ol.y, 68);
+              }
+            }
+          } else {
+            const normDist = hypot(local.x / BODY_RX, local.y / BODY_RY);
+            if (muimuiSubMode === 'pet') {
+              state.role = 'pet';
+            } else if (muimuiSubMode === 'pinch') {
+              if (earIdx !== -1) {
+                state.role = 'ear';
+                state.earIdx = earIdx;
+                dog.ears[earIdx].grabPointerId = e.pointerId;
+              } else {
+                state.role = 'pinch';
+                state.grabWeights = computeGrabWeights(local.x, local.y, 64);
+              }
+            } else {
+              // おまかせ：耳・外周はつまむ、中央はなでなで
+              if (earIdx !== -1) {
+                state.role = 'ear';
+                state.earIdx = earIdx;
+                dog.ears[earIdx].grabPointerId = e.pointerId;
+              } else if (normDist > 0.56) {
+                state.role = 'pinch';
+                state.grabWeights = computeGrabWeights(local.x, local.y, 64);
+              } else {
+                state.role = 'pet';
+              }
+            }
+
+            // 長押しでむぎゅー
+            clearHoldTimer();
+            holdTimer = setTimeout(() => {
+              if (pointers.size === 1) {
+                const p = pointers.get(e.pointerId);
+                if (p && p.totalDist < 22 && p.hitDog) {
+                  isHoldingTop = true;
+                  dog.expression = 'happy';
+                  dog.expressionTimer = 0.6;
+                  spawnPopText(dog.x, dog.y - 74, 'むぎゅ〜');
+                  vibrate(14);
+                }
+              }
+            }, 380);
+          }
+        }
+
+        pointers.set(e.pointerId, state);
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const p = pointers.get(e.pointerId);
+        if (!p) return;
+
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - p.lastTime) / 1000);
+        const dx = e.clientX - p.lastX;
+        const dy = e.clientY - p.lastY;
+
+        p.lastX = p.x;
+        p.lastY = p.y;
+        p.x = e.clientX;
+        p.y = e.clientY;
+        p.vx = lerp(p.vx, dx / dt, 0.58);
+        p.vy = lerp(p.vy, dy / dt, 0.58);
+        p.totalDist += hypot(dx, dy);
+        p.lastTime = now;
+
+        if (p.totalDist > 22) {
+          if (isHoldingTop) isHoldingTop = false;
+          if (holdTimer !== null) {
+            clearTimeout(holdTimer);
+            holdTimer = null;
+          }
+        }
+
+        if (p.role === 'treat' && heldTreat) {
+          heldTreat.x = p.x;
+          heldTreat.y = p.y;
+          return;
+        }
+
+        if (p.role === 'ball' && ball.state === 'held' && ball.grabPointerId === e.pointerId) {
+          ball.x = p.x;
+          ball.y = p.y + ball.z;
+          return;
+        }
+
+        if (!p.hitDog) return;
+        dog.idleTimeSinceTouch = 0;
+
+        if (p.role === 'pet') {
+          petStrokeAccum += hypot(dx, dy);
+          dog.expression = 'happy';
+          dog.expressionTimer = 0.48;
+          dog.blush = Math.min(1, dog.blush + 0.08);
+          dog.tailWagBurst = Math.max(dog.tailWagBurst, 0.9);
+          dog.tongueOut = Math.min(1, dog.tongueOut + 0.06);
+
+          const local = screenToLocal(p.x, p.y);
+          applyLocalImpulse(local.x, local.y, (dx * dog.facing) * 2.2, dy * 2.0, 48);
+
+          if (petStrokeAccum > 58 && now - lastPetHeartTime > 260) {
+            petStrokeAccum = 0;
+            lastPetHeartTime = now;
+            spawnHeart(p.x, p.y - 16);
+            spawnSparkle(dog.x + (Math.random() - 0.5) * 80, dog.y - 45);
+            addStat('loveCount', 1);
+            if (Math.random() > 0.5) {
+              const words = ['なでなで', 'うっとり', 'むにゅ'];
+              spawnPopText(dog.x + (Math.random() - 0.5) * 40, dog.y - 78, words[Math.floor(Math.random() * words.length)]);
+            }
+          }
+        }
+      });
+
+      function handlePointerEnd(e) {
+        const p = pointers.get(e.pointerId);
+        if (!p) return;
+
+        const now = performance.now();
+        const duration = now - p.startTime;
+        const speed = hypot(p.vx, p.vy);
+
+        clearHoldTimer();
+
+        if (p.role === 'treat' && heldTreat) {
+          heldTreat.state = 'falling';
+          heldTreat.vx = clamp(p.vx * 0.25, -240, 240);
+          heldTreat.vy = clamp(p.vy * 0.25, -180, 180);
+          heldTreat.vz = 110;
+          heldTreat = null;
+          pointers.delete(e.pointerId);
+          return;
+        }
+
+        if (p.role === 'ball' && ball.state === 'held' && ball.grabPointerId === e.pointerId) {
+          ball.grabPointerId = null;
+          if (speed > 140) {
+            ball.state = 'flying';
+            ball.vx = clamp(p.vx * 0.85, -1100, 1100);
+            ball.vy = clamp(p.vy * 0.65, -750, 750);
+            ball.vz = clamp(240 + speed * 0.28, 220, 620);
+            ball.fetchState = 'chase';
+            dog.expression = 'excited';
+            dog.expressionTimer = 2.0;
+            dog.tailWagBurst = 2.2;
+            spawnPopText(dog.x, dog.y - 78, 'わくっ！');
+            vibrate(14);
+          } else {
+            ball.state = 'flying';
+            ball.vx = p.vx * 0.3;
+            ball.vy = p.vy * 0.3;
+            ball.vz = 120;
+            ball.fetchState = 'wait';
+          }
+          pointers.delete(e.pointerId);
+          return;
+        }
+
+        if (p.role === 'ear' && p.earIdx !== -1) {
+          dog.ears[p.earIdx].grabPointerId = null;
+          if (p.totalDist > 26) {
+            spawnPopText(p.x, p.y - 24, 'ぽよん');
+            vibrate(10);
+          }
+        }
+
+        if (duration < 260 && p.totalDist < 16) {
+          if (p.hitDog) {
+            const local = screenToLocal(p.x, p.y);
+            applyLocalImpulse(local.x, local.y, -local.x * 3.8, -local.y * 3.8 + 140, 52);
+            dog.vz = Math.max(dog.vz, 255);
+            dog.tailWagBurst = 1.4;
+            dog.expression = 'surprised';
+            dog.expressionTimer = 0.38;
+            spawnRing(p.x, p.y);
+            spawnHeart(dog.x, dog.y - 54, true);
+            spawnSparkle(p.x, p.y - 8);
+            spawnPopText(p.x, p.y - 36, Math.random() > 0.5 ? 'ぷに' : 'ぽよっ');
+            addStat('loveCount', 1);
+            vibrate(12);
+          } else if (activeMode === 'muimui') {
+            const padX = Math.min(90, viewW * 0.18);
+            const padTop = Math.min(100, viewH * 0.18);
+            const padBottom = Math.min(150, viewH * 0.25);
+            dog.targetX = clamp(p.x, padX, viewW - padX);
+            dog.targetY = clamp(p.y, padTop, viewH - padBottom);
+            dog.hasUserTarget = true;
+            dog.aiState = 'walk';
+            dog.sitAmount = 0;
+            dog.sleepAmount = 0;
+            dog.idleTimeSinceTouch = 2.0;
+            dog.expression = 'happy';
+            dog.expressionTimer = 0.65;
+            spawnRing(p.x, p.y, 'rgba(74, 55, 40, 0.22)');
+          }
+        } else if (p.hitDog && pointers.size === 1 && p.role !== 'pet' && speed > 500) {
+          dog.vx = clamp(p.vx * 0.8, -980, 980);
+          dog.vy = clamp(p.vy * 0.8, -860, 860);
+          dog.rollVel = clamp(p.vx * 0.015, -14, 14);
+          dog.expression = 'surprised';
+          dog.expressionTimer = 0.65;
+          spawnPopText(dog.x, dog.y - 64, 'ころころ');
+          vibrate(15);
+        } else if (p.hitDog && p.role === 'pinch' && p.totalDist > 34) {
+          spawnPopText(dog.x, dog.y - 74, Math.random() > 0.5 ? 'ぽよん' : 'びよ〜ん');
+          vibrate(8);
+        }
+
+        pointers.delete(e.pointerId);
+      }
+
+      canvas.addEventListener('pointerup', handlePointerEnd);
+      canvas.addEventListener('pointercancel', handlePointerEnd);
+
+      // PCマウスホイールで擬似ピンチイン・アウト
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        dog.idleTimeSinceTouch = 0;
+        const stretch = e.deltaY < 0 ? 1 : -1;
+        for (let i = 0; i < MESH_COUNT; i++) {
+          const v = dog.verts[i];
+          v.vx += (v.restX * 1.45) * stretch;
+          v.vy += (-v.restY * 0.9) * stretch;
+        }
+        dog.expression = stretch > 0 ? 'surprised' : 'squished';
+        dog.expressionTimer = 0.35;
+        spawnPopText(dog.x, dog.y - 74, stretch > 0 ? 'びよ〜ん' : 'むぎゅっ');
+      }, { passive: false });
+
+      /* ===================================================================
+         9. UIコントロール接続
+         =================================================================== */
+      const resetBtn = document.getElementById('resetBtn');
+      const settingsBtn = document.getElementById('settingsBtn');
+      const settingsPanel = document.getElementById('settingsPanel');
+      const togglePopTextBtn = document.getElementById('togglePopText');
+      const toggleHapticsBtn = document.getElementById('toggleHaptics');
+      const breedBtns = Array.from(document.querySelectorAll('[data-breed]'));
+      const accBtns = Array.from(document.querySelectorAll('[data-accessory]'));
+      const softnessBtns = Array.from(document.querySelectorAll('[data-softness]'));
+      const modeBtns = Array.from(document.querySelectorAll('.mode-btn'));
+      const subDockEl = document.getElementById('muimuiSubDock');
+      const subBtns = Array.from(document.querySelectorAll('.sub-btn'));
+
+      function syncSettingsUI() {
+        breedBtns.forEach((b) => b.classList.toggle('active', b.dataset.breed === settings.breed));
+        accBtns.forEach((b) => b.classList.toggle('active', b.dataset.accessory === settings.accessory));
+        softnessBtns.forEach((b) => b.classList.toggle('active', b.dataset.softness === settings.softness));
+        togglePopTextBtn.classList.toggle('on', settings.showPopText);
+        togglePopTextBtn.setAttribute('aria-checked', String(settings.showPopText));
+        toggleHapticsBtn.classList.toggle('on', settings.haptics);
+        toggleHapticsBtn.setAttribute('aria-checked', String(settings.haptics));
+      }
+
+      function closeSettingsPanel() {
+        settingsPanel.classList.remove('open');
+        settingsBtn.setAttribute('aria-expanded', 'false');
+      }
+
+      settingsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = settingsPanel.classList.toggle('open');
+        settingsBtn.setAttribute('aria-expanded', String(isOpen));
+      });
+
+      document.addEventListener('pointerdown', (e) => {
+        if (settingsPanel.classList.contains('open') &&
+            !settingsPanel.contains(e.target) &&
+            !settingsBtn.contains(e.target)) {
+          closeSettingsPanel();
+        }
+      });
+
+      resetBtn.addEventListener('click', () => {
+        dog.x = viewW * 0.5;
+        dog.y = viewH * 0.5;
+        dog.vx = 0;
+        dog.vy = 0;
+        dog.vz = 250;
+        dog.tilt = 0;
+        dog.rollAngle = 0;
+        dog.rollVel = 0;
+        dog.sitAmount = 0;
+        dog.sleepAmount = 0;
+        dog.expression = 'happy';
+        dog.expressionTimer = 0.7;
+        for (const v of dog.verts) {
+          v.dx = 0;
+          v.dy = 0;
+          v.vx = (Math.random() - 0.5) * 90;
+          v.vy = (Math.random() - 0.5) * 90;
+        }
+        if (activeMode === 'ball') spawnBallForPlay();
+        spawnHeart(dog.x, dog.y - 60, true);
+        spawnPopText(dog.x, dog.y - 78, 'ぽよっ');
+        vibrate(10);
+      });
+
+      breedBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const b = btn.dataset.breed;
+          if (!BREEDS[b]) return;
+          settings.breed = b;
+          saveSettings();
+          syncSettingsUI();
+          dog.vz = 200;
+          dog.expression = 'happy';
+          dog.expressionTimer = 0.7;
+          spawnSparkle(dog.x, dog.y - 25);
+          spawnSparkle(dog.x + 28, dog.y - 10);
+          spawnPopText(dog.x, dog.y - 78, BREEDS[b].name);
+        });
+      });
+
+      accBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const a = btn.dataset.accessory;
+          if (!ACCESSORIES.includes(a)) return;
+          settings.accessory = a;
+          saveSettings();
+          syncSettingsUI();
+          dog.accVel += 6;
+          dog.expression = 'happy';
+          dog.expressionTimer = 0.5;
+          spawnSparkle(dog.x + 30 * dog.facing, dog.y + 18);
+        });
+      });
+
+      softnessBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.softness;
+          if (!SOFTNESS_PRESETS[val]) return;
+          settings.softness = val;
+          saveSettings();
+          syncSettingsUI();
+          for (const v of dog.verts) {
+            v.vx += v.restX * 1.1;
+            v.vy -= v.restY * 0.9;
+          }
+          spawnPopText(dog.x, dog.y - 74, val === 'mochi' ? 'おもち' : val === 'jelly' ? 'ぷるぷる' : 'ふつう');
+        });
+      });
+
+      togglePopTextBtn.addEventListener('click', () => {
+        settings.showPopText = !settings.showPopText;
+        saveSettings();
+        syncSettingsUI();
+      });
+
+      toggleHapticsBtn.addEventListener('click', () => {
+        settings.haptics = !settings.haptics;
+        saveSettings();
+        syncSettingsUI();
+        if (settings.haptics) vibrate(15);
+      });
+
+      subBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          muimuiSubMode = btn.dataset.sub || 'auto';
+          subBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+
+      modeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextMode = btn.dataset.mode || 'muimui';
+          activeMode = nextMode;
+          modeBtns.forEach((b) => b.classList.toggle('active', b === btn));
+          subDockEl.classList.toggle('hidden', activeMode !== 'muimui');
+          helperCaptionEl.textContent = MODE_CAPTIONS[activeMode] || '';
+          helperCaptionEl.classList.remove('faded');
+          helperInteractionCount = 0;
+
+          heldTreat = null;
+          eatingTreat = null;
+          if (activeMode === 'ball') {
+            treats.length = 0;
+            spawnBallForPlay();
+          } else {
+            ball.active = false;
+            ball.state = 'idle';
+          }
+        });
+      });
+
+      syncSettingsUI();
+
+      /* ===================================================================
+         10. 物理・AI・おやつ・ボール更新ループ
+         =================================================================== */
+      function pickRandomWalkTarget() {
+        const padX = Math.min(115, viewW * 0.22);
+        const padTop = Math.min(115, viewH * 0.2);
+        const padBottom = Math.min(165, viewH * 0.28);
+        dog.targetX = padX + Math.random() * Math.max(40, viewW - padX * 2);
+        dog.targetY = padTop + Math.random() * Math.max(40, viewH - padTop - padBottom);
+      }
+
+      function applyWallSquish(normalX, normalY, speed) {
+        const force = clamp(speed * 0.7, 90, 420);
+        for (const v of dog.verts) {
+          const dot = v.restX * normalX + v.restY * normalY;
+          const mult = dot < 0 ? 0.9 : 0.25;
+          v.vx += normalX * force * mult;
+          v.vy += normalY * force * mult;
+        }
+      }
+
+      function updateTreats(dt) {
+        const padX = 36;
+        const padTop = 76;
+        const padBottom = 125;
+
+        for (let i = treats.length - 1; i >= 0; i--) {
+          const t = treats[i];
+          if (t.state === 'falling') {
+            t.vz -= 980 * dt;
+            t.z += t.vz * dt;
+            t.x = clamp(t.x + t.vx * dt, padX, viewW - padX);
+            t.y = clamp(t.y + t.vy * dt, padTop, viewH - padBottom);
+            t.rot += t.rotV * dt;
+            if (t.z <= 0) {
+              t.z = 0;
+              if (Math.abs(t.vz) > 120) {
+                t.vz = -t.vz * 0.42;
+                t.vx *= 0.55;
+                t.vy *= 0.55;
+                t.rotV *= 0.5;
+              } else {
+                t.vz = 0;
+                t.vx = 0;
+                t.vy = 0;
+                t.rotV = 0;
+                t.state = 'floor';
+                spawnPopText(dog.x, dog.y - 78, '！');
+              }
+            }
+          } else if (t.state === 'eating') {
+            t.chewTimer += dt;
+            dog.chewPhase += dt * 16;
+            dog.expression = 'eating';
+            dog.expressionTimer = 0.3;
+            dog.tailWagBurst = Math.max(dog.tailWagBurst, 1.0);
+
+            if (Math.random() < dt * 7) {
+              const mouth = localToScreen(48, 12);
+              const crumbCol = t.type === 'cake' ? '#FFF0F2' : t.type === 'sweetpotato' ? '#F5D056' : '#D99B58';
+              spawnCrumb(mouth.x, mouth.y, crumbCol);
+            }
+            if (t.chewTimer > 0.45 && t.bites === 0) {
+              t.bites = 1;
+              spawnPopText(dog.x, dog.y - 78, 'もぐ');
+              vibrate(8);
+            } else if (t.chewTimer > 0.95 && t.bites === 1) {
+              t.bites = 2;
+              spawnPopText(dog.x + 14, dog.y - 84, 'うま！');
+              vibrate(8);
+            } else if (t.chewTimer > 1.35) {
+              treats.splice(i, 1);
+              eatingTreat = null;
+              dog.chubbiness = Math.min(0.2, dog.chubbiness + 0.045);
+              dog.expression = 'happy';
+              dog.expressionTimer = 1.2;
+              dog.tailWagBurst = 2.4;
+              dog.vz = 175;
+              addStat('treatCount', 1);
+              addStat('loveCount', 2);
+              for (let h = 0; h < 3; h++) spawnHeart(dog.x, dog.y - 54, true);
+              vibrate(14);
+            }
+          }
+        }
+      }
+
+      function updateBall(dt) {
+        if (!ball.active) return;
+        if (ball.hitCooldown > 0) ball.hitCooldown -= dt;
+
+        const padX = ball.r + 14;
+        const padTop = ball.r + 68;
+        const padBottom = ball.r + 115;
+
+        if (ball.state === 'flying') {
+          ball.vz -= 1050 * dt;
+          ball.z += ball.vz * dt;
+          ball.x += ball.vx * dt;
+          ball.y += ball.vy * dt;
+          ball.rot += (ball.vx * 0.015 + ball.vy * 0.006) * dt;
+
+          if (ball.z <= 0) {
+            ball.z = 0;
+            if (Math.abs(ball.vz) > 95) {
+              ball.vz = -ball.vz * 0.62;
+              ball.vx *= 0.86;
+              ball.vy *= 0.86;
+              spawnDust(ball.x, ball.y + ball.r * 0.7);
+            } else {
+              ball.vz = 0;
+              ball.vx *= Math.pow(0.22, dt);
+              ball.vy *= Math.pow(0.22, dt);
+            }
+          }
+
+          if (ball.x < padX) {
+            ball.x = padX;
+            ball.vx = Math.abs(ball.vx) * 0.75;
+          } else if (ball.x > viewW - padX) {
+            ball.x = viewW - padX;
+            ball.vx = -Math.abs(ball.vx) * 0.75;
+          }
+          if (ball.y < padTop) {
+            ball.y = padTop;
+            ball.vy = Math.abs(ball.vy) * 0.75;
+          } else if (ball.y > viewH - padBottom) {
+            ball.y = viewH - padBottom;
+            ball.vy = -Math.abs(ball.vy) * 0.75;
+          }
+
+          const dBallDog = hypot(ball.x - dog.x, (ball.y - ball.z) - (dog.y - dog.z));
+          const bSpeed = hypot(ball.vx, ball.vy);
+          if (dBallDog < 76 && ball.hitCooldown <= 0 && bSpeed > 360) {
+            ball.hitCooldown = 0.35;
+            const local = screenToLocal(ball.x, ball.y - ball.z);
+            applyLocalImpulse(local.x, local.y, ball.vx * 0.55 * dog.facing, ball.vy * 0.55, 58);
+            ball.vx = -ball.vx * 0.55;
+            ball.vy = -ball.vy * 0.55;
+            ball.vz = Math.max(ball.vz, 220);
+            dog.expression = 'surprised';
+            dog.expressionTimer = 0.45;
+            spawnPopText(dog.x, dog.y - 72, 'ぽよんっ');
+            vibrate(12);
+          }
+
+          if (ball.z === 0 && bSpeed < 18 && ball.fetchState === 'wait') {
+            ball.vx = 0;
+            ball.vy = 0;
+            ball.state = 'idle';
+          }
+        } else if (ball.state === 'carried') {
+          const mouth = localToScreen(56, 12);
+          ball.x = mouth.x;
+          ball.y = mouth.y;
+          ball.z = 0;
+        }
+      }
+
+      function update(dt) {
+        const preset = SOFTNESS_PRESETS[settings.softness] || SOFTNESS_PRESETS.mochi;
+        dog.breathPhase += dt * 2.1;
+
+        if (dog.chubbiness > 0) {
+          dog.chubbiness = Math.max(0, dog.chubbiness - dt * 0.0035);
+        }
+
+        updateTreats(dt);
+        updateBall(dt);
+
+        const activePinchPointers = [];
+        for (const p of pointers.values()) {
+          if (p.role === 'pinch') activePinchPointers.push(p);
+        }
+        const isInteracting = pointers.size > 0 && Array.from(pointers.values()).some((p) => p.hitDog);
+
+        if (!isInteracting) dog.idleTimeSinceTouch += dt;
+
+        let behaviorHandled = false;
+
+        if (eatingTreat) {
+          behaviorHandled = true;
+          dog.vx *= Math.pow(0.05, dt);
+          dog.vy *= Math.pow(0.05, dt);
+          dog.sitAmount = lerp(dog.sitAmount, 0.35, dt * 5);
+          dog.sleepAmount = 0;
+        } else if (activeMode === 'treat' && !isInteracting) {
+          if (heldTreat) {
+            behaviorHandled = true;
+            dog.sleepAmount = 0;
+            const dx = heldTreat.x - dog.x;
+            const dy = (heldTreat.y + 40) - dog.y;
+            const dist = hypot(dx, dy);
+            if (Math.abs(dx) > 6) dog.targetFacing = dx > 0 ? 1 : -1;
+            dog.expression = 'excited';
+            dog.expressionTimer = 0.4;
+            dog.tailWagBurst = Math.max(dog.tailWagBurst, 0.8);
+            if (dist > 68) {
+              const spd = 95;
+              dog.vx = lerp(dog.vx, (dx / dist) * spd, dt * 5);
+              dog.vy = lerp(dog.vy, (dy / dist) * spd, dt * 5);
+              dog.walkPhase += dt * 11;
+              dog.sitAmount = lerp(dog.sitAmount, 0, dt * 6);
+            } else {
+              dog.vx *= Math.pow(0.06, dt);
+              dog.vy *= Math.pow(0.06, dt);
+              dog.sitAmount = lerp(dog.sitAmount, 1, dt * 6);
+            }
+          } else {
+            const floorTreat = treats.find((t) => t.state === 'floor');
+            if (floorTreat) {
+              behaviorHandled = true;
+              dog.sleepAmount = 0;
+              dog.sitAmount = lerp(dog.sitAmount, 0, dt * 6);
+              const mouthTargetX = floorTreat.x - (floorTreat.x > dog.x ? 46 : -46);
+              const mouthTargetY = floorTreat.y - 6;
+              const dx = mouthTargetX - dog.x;
+              const dy = mouthTargetY - dog.y;
+              const dist = hypot(dx, dy);
+              if (Math.abs(floorTreat.x - dog.x) > 4) dog.targetFacing = floorTreat.x > dog.x ? 1 : -1;
+
+              if (dist < 24) {
+                floorTreat.state = 'eating';
+                eatingTreat = floorTreat;
+                dog.vx = 0;
+                dog.vy = 0;
+              } else {
+                const spd = 165;
+                dog.vx = lerp(dog.vx, (dx / dist) * spd, dt * 6);
+                dog.vy = lerp(dog.vy, (dy / dist) * spd, dt * 6);
+                dog.walkPhase += dt * 14;
+                dog.expression = 'excited';
+                dog.expressionTimer = 0.3;
+              }
+            }
+          }
+        } else if (activeMode === 'ball' && ball.active && !isInteracting) {
+          behaviorHandled = true;
+          dog.sleepAmount = 0;
+          dog.sitAmount = lerp(dog.sitAmount, 0, dt * 6);
+
+          if (ball.fetchState === 'chase' && ball.state === 'flying') {
+            const dx = ball.x - dog.x;
+            const dy = ball.y - dog.y;
+            const dist = hypot(dx, dy);
+            if (Math.abs(dx) > 6) dog.targetFacing = dx > 0 ? 1 : -1;
+            dog.expression = 'excited';
+            dog.expressionTimer = 0.5;
+            dog.tongueOut = lerp(dog.tongueOut, 1, dt * 8);
+            dog.tailWagBurst = Math.max(dog.tailWagBurst, 1.5);
+
+            const bSpeed = hypot(ball.vx, ball.vy);
+            if (dist < 56 && ball.z < 46 && bSpeed <= 360) {
+              ball.state = 'carried';
+              ball.vx = 0;
+              ball.vy = 0;
+              ball.vz = 0;
+              ball.fetchState = 'return';
+              dog.vz = 150;
+              addStat('catchCount', 1);
+              addStat('loveCount', 1);
+              spawnPopText(dog.x, dog.y - 78, 'キャッチ！');
+              vibrate(14);
+            } else if (dist > 8) {
+              const dashSpd = 240;
+              dog.vx = lerp(dog.vx, (dx / dist) * dashSpd, dt * 7);
+              dog.vy = lerp(dog.vy, (dy / dist) * dashSpd, dt * 7);
+              dog.walkPhase += dt * 17;
+            }
+          } else if (ball.fetchState === 'return' && ball.state === 'carried') {
+            const dropX = viewW * 0.5;
+            const dropY = Math.min(viewH - 165, viewH * 0.65);
+            const dx = dropX - dog.x;
+            const dy = dropY - dog.y;
+            const dist = hypot(dx, dy);
+            if (Math.abs(dx) > 6) dog.targetFacing = dx > 0 ? 1 : -1;
+            dog.expression = 'happy';
+            dog.expressionTimer = 0.5;
+            dog.tailWagBurst = Math.max(dog.tailWagBurst, 1.5);
+
+            if (dist < 26) {
+              ball.state = 'flying';
+              ball.x = dropX;
+              ball.y = dropY + 42;
+              ball.vx = (Math.random() - 0.5) * 40;
+              ball.vy = 45;
+              ball.vz = 135;
+              ball.fetchState = 'wait';
+              dog.vx = 0;
+              dog.vy = 0;
+              dog.expression = 'excited';
+              dog.expressionTimer = 1.2;
+              spawnHeart(dog.x, dog.y - 54, true);
+              spawnPopText(dog.x, dog.y - 78, 'ぽとん');
+            } else {
+              const spd = 175;
+              dog.vx = lerp(dog.vx, (dx / dist) * spd, dt * 6);
+              dog.vy = lerp(dog.vy, (dy / dist) * spd, dt * 6);
+              dog.walkPhase += dt * 14;
+            }
+          } else {
+            dog.vx *= Math.pow(0.08, dt);
+            dog.vy *= Math.pow(0.08, dt);
+            if (Math.abs(ball.x - dog.x) > 10) dog.targetFacing = ball.x > dog.x ? 1 : -1;
+            dog.sitAmount = lerp(dog.sitAmount, 0.45, dt * 4);
+            dog.tailWagBurst = Math.max(dog.tailWagBurst, 0.5);
+          }
+        }
+
+        if (!behaviorHandled && !isInteracting && dog.idleTimeSinceTouch > 1.8) {
+          if (!dog.hasUserTarget) {
+            dog.aiTimer -= dt;
+            if (dog.aiTimer <= 0) {
+              const r = Math.random();
+              if (dog.idleTimeSinceTouch > 12 && r < 0.5) {
+                dog.aiState = 'sleep';
+                dog.aiTimer = 6.0 + Math.random() * 4.0;
+              } else if (r < 0.56) {
+                dog.aiState = 'walk';
+                dog.aiTimer = 2.8 + Math.random() * 2.5;
+                pickRandomWalkTarget();
+              } else if (r < 0.78) {
+                dog.aiState = 'idle';
+                dog.aiTimer = 1.8 + Math.random() * 1.8;
+              } else {
+                dog.aiState = 'sit';
+                dog.aiTimer = 3.0 + Math.random() * 2.5;
+              }
+            }
+          }
+
+          if (dog.aiState === 'walk') {
+            dog.sitAmount = lerp(dog.sitAmount, 0, dt * 4.5);
+            dog.sleepAmount = lerp(dog.sleepAmount, 0, dt * 5);
+            const dx = dog.targetX - dog.x;
+            const dy = dog.targetY - dog.y;
+            const dist = hypot(dx, dy);
+            if (dist < 14) {
+              dog.hasUserTarget = false;
+              dog.aiState = 'idle';
+              dog.aiTimer = 1.4 + Math.random() * 1.6;
+              dog.vx *= 0.8;
+              dog.vy *= 0.8;
+            } else {
+              const spd = 62;
+              dog.vx = lerp(dog.vx, (dx / dist) * spd, dt * 4.2);
+              dog.vy = lerp(dog.vy, (dy / dist) * spd, dt * 4.2);
+              if (Math.abs(dx) > 6) dog.targetFacing = dx > 0 ? 1 : -1;
+              dog.walkPhase += dt * 9.5;
+            }
+          } else if (dog.aiState === 'sleep') {
+            dog.vx *= Math.pow(0.06, dt);
+            dog.vy *= Math.pow(0.06, dt);
+            dog.sitAmount = lerp(dog.sitAmount, 1, dt * 3);
+            dog.sleepAmount = lerp(dog.sleepAmount, 1, dt * 2.5);
+            if (dog.expressionTimer <= 0) dog.expression = 'sleepy';
+            dog.zzzTimer -= dt;
+            if (dog.zzzTimer <= 0) {
+              dog.zzzTimer = 1.4;
+              spawnZzz(dog.x + 36 * dog.facing, dog.y - 52);
+            }
+          } else if (dog.aiState === 'sit') {
+            dog.vx *= Math.pow(0.08, dt);
+            dog.vy *= Math.pow(0.08, dt);
+            dog.sitAmount = lerp(dog.sitAmount, 1, dt * 3.5);
+            dog.sleepAmount = lerp(dog.sleepAmount, 0, dt * 4);
+          } else {
+            dog.vx *= Math.pow(0.08, dt);
+            dog.vy *= Math.pow(0.08, dt);
+            dog.sitAmount = lerp(dog.sitAmount, 0, dt * 4);
+            dog.sleepAmount = lerp(dog.sleepAmount, 0, dt * 4);
+          }
+        } else if (isInteracting) {
+          dog.vx *= Math.pow(0.04, dt);
+          dog.vy *= Math.pow(0.04, dt);
+          dog.sitAmount = lerp(dog.sitAmount, 0, dt * 5);
+          dog.sleepAmount = lerp(dog.sleepAmount, 0, dt * 6);
+        }
+
+        if (activePinchPointers.length === 1) {
+          const p = activePinchPointers[0];
+          const desired = localToScreen(p.anchorLocalX, p.anchorLocalY);
+          const pullX = p.x - desired.x;
+          const pullY = p.y - desired.y;
+          const pullDist = hypot(pullX, pullY);
+          if (pullDist > 74) {
+            const carry = (pullDist - 74) / pullDist;
+            dog.x += pullX * carry * Math.min(1, dt * 8.5);
+            dog.y += pullY * carry * Math.min(1, dt * 8.5);
+          }
+        } else if (activePinchPointers.length >= 2) {
+          const p0 = activePinchPointers[0];
+          const p1 = activePinchPointers[1];
+          dog.x = lerp(dog.x, (p0.x + p1.x) * 0.5, dt * 3.2);
+          dog.y = lerp(dog.y, (p0.y + p1.y) * 0.5, dt * 3.2);
+        }
+
+        dog.x += dog.vx * dt;
+        dog.y += dog.vy * dt;
+        if (!isInteracting && !behaviorHandled && dog.aiState !== 'walk') {
+          dog.vx *= Math.pow(0.28, dt);
+          dog.vy *= Math.pow(0.28, dt);
+        }
+
+        if (Math.abs(dog.rollVel) > 0.05 || Math.abs(dog.rollAngle) > 0.02) {
+          dog.rollAngle += dog.rollVel * dt;
+          dog.rollVel *= Math.pow(0.14, dt);
+          if (Math.abs(dog.rollVel) < 0.6) {
+            const mod = ((dog.rollAngle + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+            dog.rollAngle = lerp(mod, 0, dt * 9);
+            if (Math.abs(dog.rollAngle) < 0.02) {
+              dog.rollAngle = 0;
+              dog.rollVel = 0;
+            }
+          }
+        }
+
+        const wallPadX = Math.min(92, viewW * 0.22);
+        const wallPadTop = Math.min(92, viewH * 0.18);
+        const wallPadBottom = Math.min(150, viewH * 0.26);
+        let wallImpactSpeed = 0;
+        if (dog.x < wallPadX) {
+          wallImpactSpeed = Math.max(wallImpactSpeed, Math.abs(dog.vx));
+          dog.x = wallPadX;
+          dog.vx = Math.abs(dog.vx) * 0.62;
+          applyWallSquish(1, 0, Math.min(wallImpactSpeed, 700));
+        } else if (dog.x > viewW - wallPadX) {
+          wallImpactSpeed = Math.max(wallImpactSpeed, Math.abs(dog.vx));
+          dog.x = viewW - wallPadX;
+          dog.vx = -Math.abs(dog.vx) * 0.62;
+          applyWallSquish(-1, 0, Math.min(wallImpactSpeed, 700));
+        }
+        if (dog.y < wallPadTop) {
+          wallImpactSpeed = Math.max(wallImpactSpeed, Math.abs(dog.vy));
+          dog.y = wallPadTop;
+          dog.vy = Math.abs(dog.vy) * 0.62;
+          applyWallSquish(0, 1, Math.min(wallImpactSpeed, 700));
+        } else if (dog.y > viewH - wallPadBottom) {
+          wallImpactSpeed = Math.max(wallImpactSpeed, Math.abs(dog.vy));
+          dog.y = viewH - wallPadBottom;
+          dog.vy = -Math.abs(dog.vy) * 0.62;
+          applyWallSquish(0, -1, Math.min(wallImpactSpeed, 700));
+        }
+        if (wallImpactSpeed > 320) {
+          dog.expression = 'dizzy';
+          dog.expressionTimer = 0.85;
+          spawnPopText(dog.x, dog.y - 68, 'ぼよんっ');
+          spawnDust(dog.x, dog.y + 42);
+          vibrate(18);
+        }
+
+        if (dog.z > 0 || dog.vz > 0) {
+          dog.vz -= 980 * dt;
+          dog.z += dog.vz * dt;
+          if (dog.z <= 0) {
+            const landSpeed = Math.abs(dog.vz);
+            dog.z = 0;
+            dog.vz = 0;
+            const sq = clamp(landSpeed * 0.65, 60, 260);
+            for (const v of dog.verts) {
+              v.vx += Math.sign(v.restX) * sq * 0.45;
+              v.vy += (v.restY > 0 ? -sq * 0.25 : sq * 0.65);
+            }
+            spawnDust(dog.x, dog.y + 46);
+          }
+        }
+
+        dog.facing = lerp(dog.facing, dog.targetFacing, Math.min(1, dt * 8));
+        const tiltTarget = clamp(dog.vx * 0.00038, -0.22, 0.22);
+        dog.tiltV += (tiltTarget - dog.tilt) * 90 * dt;
+        dog.tiltV *= Math.pow(0.06, dt);
+        dog.tilt += dog.tiltV * dt;
+        dog.holdSquish = lerp(dog.holdSquish, isHoldingTop ? 1 : 0, dt * (isHoldingTop ? 5.5 : 8));
+
+        // --- ソフトボディ外周30頂点のバネ＆隣接結合＆面積保存 ---
+        let sumDxSignX = 0;
+        let sumDySignY = 0;
+        let maxVertexDisp = 0;
+
+        for (let i = 0; i < MESH_COUNT; i++) {
+          const v = dog.verts[i];
+          const prev = dog.verts[(i - 1 + MESH_COUNT) % MESH_COUNT];
+          const next = dog.verts[(i + 1) % MESH_COUNT];
+
+          const breath = Math.sin(dog.breathPhase) * (dog.sleepAmount > 0.5 ? 3.5 : 2.1);
+          let targetDx = (v.restX / BODY_RX) * breath;
+          let targetDy = (v.restY / BODY_RY) * (-breath * 0.8);
+
+          if (dog.sitAmount > 0.01) {
+            targetDx += v.restX * 0.05 * dog.sitAmount;
+            targetDy += (v.restY > 0 ? -10 : 8) * dog.sitAmount;
+          }
+          if (dog.sleepAmount > 0.01) {
+            targetDx += v.restX * 0.08 * dog.sleepAmount;
+            targetDy += (v.restY < 0 ? 12 : -4) * dog.sleepAmount;
+          }
+          if (dog.holdSquish > 0.01) {
+            targetDx += v.restX * 0.34 * dog.holdSquish;
+            targetDy += (v.restY < 0 ? 28 : -4) * dog.holdSquish;
+          }
+
+          let fx = (targetDx - v.dx) * preset.kRest;
+          let fy = (targetDy - v.dy) * preset.kRest;
+
+          fx += ((prev.dx + next.dx) * 0.5 - v.dx) * preset.kNeighbor;
+          fy += ((prev.dy + next.dy) * 0.5 - v.dy) * preset.kNeighbor;
+
+          for (const p of activePinchPointers) {
+            const w = p.grabWeights ? p.grabWeights[i] : 0;
+            if (w < 0.02) continue;
+            const targetLocal = screenToLocal(p.x, p.y);
+            const pullX = (targetLocal.x - p.anchorLocalX) * preset.grabGain;
+            const pullY = (targetLocal.y - p.anchorLocalY) * preset.grabGain;
+            fx += (pullX - v.dx) * 195 * w;
+            fy += (pullY - v.dy) * 195 * w;
+          }
+
+          v.vx = clamp((v.vx + fx * dt) * Math.exp(-preset.damping * dt), -1200, 1200);
+          v.vy = clamp((v.vy + fy * dt) * Math.exp(-preset.damping * dt), -1200, 1200);
+          sumDxSignX += v.dx * Math.sign(v.restX || 1);
+          sumDySignY += v.dy * Math.sign(v.restY || 1);
+        }
+
+        const volumeBias = ((sumDxSignX + sumDySignY) / MESH_COUNT) * 0.5;
+        for (let i = 0; i < MESH_COUNT; i++) {
+          const v = dog.verts[i];
+          v.vx -= Math.sign(v.restX || 1) * volumeBias * preset.areaK * dt;
+          v.vy -= Math.sign(v.restY || 1) * volumeBias * preset.areaK * dt;
+          v.dx += v.vx * dt;
+          v.dy += v.vy * dt;
+          const d = hypot(v.dx, v.dy);
+          if (d > preset.maxDisp) {
+            const s = preset.maxDisp / d;
+            v.dx *= s;
+            v.dy *= s;
+            v.vx *= 0.5;
+            v.vy *= 0.5;
+          }
+          if (d > maxVertexDisp) maxVertexDisp = d;
+        }
+
+        // おめかし振り子物理
+        const accTarget = clamp(-dog.vx * dog.facing * 0.0022 - dog.rollVel * 0.08, -0.85, 0.85);
+        dog.accVel += (accTarget - dog.accAngle) * 130 * dt;
+        dog.accVel *= Math.exp(-5.5 * dt);
+        dog.accAngle += dog.accVel * dt;
+
+        // 耳物理
+        for (const ear of dog.ears) {
+          if (ear.grabPointerId !== null && pointers.has(ear.grabPointerId)) {
+            const p = pointers.get(ear.grabPointerId);
+            const anchor = getEarAnchorLocal(ear.side);
+            const local = screenToLocal(p.x, p.y);
+            const targetSX = clamp((local.x - anchor.x) * 0.78, -58, 58);
+            const targetSY = clamp((local.y - anchor.y) * 0.78, -58, 58);
+            ear.stretchX = lerp(ear.stretchX, targetSX, dt * 16);
+            ear.stretchY = lerp(ear.stretchY, targetSY, dt * 16);
+            ear.angle = lerp(ear.angle, Math.atan2(targetSX, Math.max(12, Math.abs(targetSY))) * 0.4, dt * 12);
+            maxVertexDisp = Math.max(maxVertexDisp, hypot(ear.stretchX, ear.stretchY));
+          } else {
+            ear.sVelX = (ear.sVelX + (-ear.stretchX) * 180 * dt) * Math.exp(-9 * dt);
+            ear.sVelY = (ear.sVelY + (-ear.stretchY) * 180 * dt) * Math.exp(-9 * dt);
+            ear.stretchX += ear.sVelX * dt;
+            ear.stretchY += ear.sVelY * dt;
+
+            const isMoving = hypot(dog.vx, dog.vy) > 20;
+            const targetAngle = clamp(
+              -dog.vx * dog.facing * 0.001 + (isMoving ? Math.sin(dog.walkPhase) * 0.14 : 0) + ear.twitch,
+              -0.55,
+              0.55
+            );
+            ear.vel = (ear.vel + (targetAngle - ear.angle) * 120 * dt) * Math.exp(-6.5 * dt);
+            ear.angle += ear.vel * dt;
+            ear.twitch *= Math.pow(0.02, dt);
+          }
+        }
+        if (!isInteracting && Math.random() < dt * 0.35) {
+          dog.ears[Math.random() > 0.5 ? 1 : 0].twitch = (Math.random() > 0.5 ? 1 : -1) * 0.38;
+        }
+
+        // 尻尾物理
+        if (dog.tailWagBurst > 0) dog.tailWagBurst = Math.max(0, dog.tailWagBurst - dt * 0.9);
+        const wagFreq = dog.tailWagBurst > 0.1 ? 18 : dog.aiState === 'walk' ? 10 : 4.2;
+        const wagAmp = dog.tailWagBurst > 0.1 ? 0.62 : dog.aiState === 'walk' ? 0.36 : 0.16;
+        dog.tailWagTimer += dt * wagFreq;
+        const targetTail = dog.sleepAmount > 0.5 ? -0.22 : Math.sin(dog.tailWagTimer) * wagAmp;
+        dog.tailVel = (dog.tailVel + (targetTail - dog.tailAngle) * 140 * dt) * Math.exp(-8 * dt);
+        dog.tailAngle += dog.tailVel * dt;
+
+        // 表情・まばたき・視線追従
+        if (dog.expressionTimer > 0) dog.expressionTimer -= dt;
+        if (maxVertexDisp > 28 && dog.expression !== 'dizzy') {
+          dog.expression = 'squished';
+          dog.blush = Math.min(1, dog.blush + dt * 2.5);
+        } else if (dog.expressionTimer <= 0 && !isInteracting && dog.sleepAmount < 0.5 && !eatingTreat) {
+          dog.expression = 'normal';
+        }
+        if (dog.expression !== 'happy' && dog.expression !== 'excited') {
+          dog.tongueOut = lerp(dog.tongueOut, 0, dt * 4);
+        }
+        if (!isInteracting) dog.blush = lerp(dog.blush, 0.35, dt * 1.4);
+
+        dog.blinkTimer -= dt;
+        if (dog.blinkTimer <= 0) dog.blinkTimer = 2.6 + Math.random() * 3.2;
+        dog.blinkAmount = lerp(dog.blinkAmount, dog.blinkTimer < 0.16 ? 1 : 0, dt * 24);
+
+        let focusX = null;
+        let focusY = null;
+        if (heldTreat) {
+          focusX = heldTreat.x;
+          focusY = heldTreat.y;
+        } else if (activeMode === 'ball' && ball.active && ball.state !== 'carried') {
+          focusX = ball.x;
+          focusY = ball.y - ball.z;
+        } else if (pointers.size > 0) {
+          const first = pointers.values().next().value;
+          focusX = first.x;
+          focusY = first.y;
+        }
+        const gtx = focusX !== null ? clamp((focusX - dog.x) * 0.025 * dog.facing, -4.5, 4.5) : 0;
+        const gty = focusY !== null ? clamp((focusY - (dog.y - dog.z)) * 0.025, -3.5, 3.5) : 0;
+        dog.gazeX = lerp(dog.gazeX, gtx, dt * 8);
+        dog.gazeY = lerp(dog.gazeY, gty, dt * 8);
+
+        // パーティクル・擬音文字・リング更新
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life += dt;
+          if (pt.life >= pt.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          if (pt.type === 'heart') {
+            pt.x += Math.sin(pt.life * 6 + pt.sway) * 14 * dt;
+            pt.vy *= Math.pow(0.65, dt);
+          } else if (pt.type === 'crumb') {
+            pt.vy += 260 * dt;
+          } else if (pt.type === 'dust') {
+            pt.vx *= Math.pow(0.18, dt);
+            pt.vy *= Math.pow(0.18, dt);
+          }
+        }
+
+        for (let i = popTexts.length - 1; i >= 0; i--) {
+          const t = popTexts[i];
+          t.life += dt;
+          if (t.life >= t.maxLife) {
+            popTexts.splice(i, 1);
+            continue;
+          }
+          t.y += t.vy * dt;
+          t.vy *= Math.pow(0.35, dt);
+          t.scale = lerp(t.scale, 1.05, dt * 10);
+        }
+
+        for (let i = touchRings.length - 1; i >= 0; i--) {
+          const r = touchRings[i];
+          r.life += dt;
+          if (r.life >= r.maxLife) {
+            touchRings.splice(i, 1);
+            continue;
+          }
+          const k = r.life / r.maxLife;
+          r.r = lerp(8, r.maxR, 1 - (1 - k) * (1 - k));
+        }
+      }
+
+      /* ===================================================================
+         11. 描画ルーチン（絵本クラフト背景・4犬種・4おめかし・おやつ・ボール）
+         =================================================================== */
+      function drawBackground() {
+        ctx.fillStyle = '#F7F0E2';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        const rad = Math.max(viewW, viewH) * 0.72;
+        const grad = ctx.createRadialGradient(viewW * 0.32, viewH * 0.25, 10, viewW * 0.5, viewH * 0.5, rad);
+        grad.addColorStop(0, 'rgba(255, 252, 244, 0.72)');
+        grad.addColorStop(1, 'rgba(222, 204, 178, 0.3)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // 中央の織りラグマット
+        const rugRx = Math.min(240, viewW * 0.42);
+        const rugRy = Math.min(115, viewH * 0.175);
+        const rugY = viewH * 0.52;
+
+        ctx.save();
+        ctx.translate(viewW * 0.5, rugY);
+        ctx.fillStyle = '#EFE4D1';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rugRx, rugRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(154, 128, 102, 0.36)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([8, 7]);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rugRx - 14, rugRy - 11, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        if (paperPattern) {
+          ctx.fillStyle = paperPattern;
+          ctx.fillRect(0, 0, viewW, viewH);
+        }
+      }
+
+      function traceSoftBodyPath(fluffy = false) {
+        const pts = dog.verts.map((v, i) => {
+          const bump = fluffy ? Math.sin(i * 2.2) * 4.2 : 0;
+          return {
+            x: v.restX + v.dx + Math.cos(v.theta) * bump,
+            y: v.restY + v.dy + Math.sin(v.theta) * bump
+          };
+        });
+        const n = pts.length;
+        ctx.beginPath();
+        const firstMidX = (pts[n - 1].x + pts[0].x) * 0.5;
+        const firstMidY = (pts[n - 1].y + pts[0].y) * 0.5;
+        ctx.moveTo(firstMidX, firstMidY);
+        for (let i = 0; i < n; i++) {
+          const curr = pts[i];
+          const next = pts[(i + 1) % n];
+          ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) * 0.5, (curr.y + next.y) * 0.5);
+        }
+        ctx.closePath();
+      }
+
+      function drawShadow() {
+        const sc = getScale();
+        const heightScale = clamp(1 - dog.z / 280, 0.45, 1);
+        const squashWidth = 1 + dog.holdSquish * 0.28 + Math.abs(dog.verts[0].dx - dog.verts[15].dx) * 0.0025;
+        const rx = 82 * sc * heightScale * squashWidth;
+        const ry = 21 * sc * heightScale;
+        const alpha = clamp(0.14 * heightScale, 0.05, 0.16);
+
+        ctx.save();
+        ctx.translate(dog.x, dog.y + 68 * sc);
+        ctx.fillStyle = `rgba(74, 55, 40, ${alpha})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawLeg(anchorX, anchorY, swingAngle, isBack, breed) {
+        const anchor = sampleDeform(anchorX, anchorY);
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+
+        const tuck = dog.sitAmount * 0.35;
+        ctx.rotate(swingAngle + (isBack ? -tuck : tuck));
+
+        const w = 22;
+        const baseH = settings.breed === 'corgi' ? 25 : 31;
+        const h = lerp(baseH, 16, dog.sitAmount);
+
+        ctx.beginPath();
+        ctx.roundRect(-w * 0.5, -6, w, h, [10, 10, 12, 12]);
+        ctx.fillStyle = isBack ? breed.backLimb : breed.body;
+        ctx.fill();
+
+        // こーぎーの白い足先
+        if (breed.whitePaws) {
+          ctx.save();
+          ctx.clip();
+          ctx.fillStyle = breed.urajiro;
+          ctx.beginPath();
+          ctx.ellipse(0, h - 4, w * 0.72, 11, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 転がった時やジャンプ中にピンクの肉球が見える！
+        const showPaw = Math.abs(dog.rollAngle) > 0.35 || dog.z > 22 || dog.sitAmount > 0.7;
+        if (showPaw) {
+          ctx.fillStyle = '#F29AA7';
+          ctx.beginPath();
+          ctx.ellipse(0, h - 8, 5, 4, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(-4.5, h - 13, 2, 0, Math.PI * 2);
+          ctx.arc(0, h - 14.5, 2, 0, Math.PI * 2);
+          ctx.arc(4.5, h - 13, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.strokeStyle = breed.outline;
+        ctx.lineWidth = 4;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawTail(breed) {
+        const anchor = sampleDeform(-76, -8);
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+        ctx.rotate(dog.tailAngle);
+
+        ctx.fillStyle = breed.body;
+        ctx.strokeStyle = breed.outline;
+        ctx.lineWidth = 4;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+
+        if (breed.tailType === 'curly') {
+          // 柴犬のくるん巻き尻尾
+          ctx.beginPath();
+          ctx.arc(-16, -16, 17, 0.25, Math.PI * 1.82);
+          ctx.quadraticCurveTo(2, -2, 6, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // 巻き線
+          ctx.beginPath();
+          ctx.arc(-16, -16, 7.5, 0.6, Math.PI * 1.65);
+          ctx.lineWidth = 2.8;
+          ctx.stroke();
+        } else if (breed.tailType === 'puff') {
+          // わたあめのまあるい綿毛尻尾
+          ctx.beginPath();
+          ctx.arc(-14, -10, 14, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (breed.tailType === 'stub') {
+          // こーぎーのちょこんと短い尻尾
+          ctx.beginPath();
+          ctx.ellipse(-10, -6, 11, 8, -0.35, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawAccessory(breed) {
+        if (settings.accessory === 'none') return;
+
+        const pLeft = sampleDeform(14, 24);
+        const pRight = sampleDeform(64, 26);
+        const pMid = sampleDeform(42, 31);
+
+        ctx.save();
+        if (settings.accessory === 'collar') {
+          // あか首輪＋金色の鈴
+          ctx.strokeStyle = breed.outline;
+          ctx.lineWidth = 14;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pLeft.x, pLeft.y);
+          ctx.quadraticCurveTo(pMid.x, pMid.y + 6, pRight.x, pRight.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#E05347';
+          ctx.lineWidth = 8.5;
+          ctx.beginPath();
+          ctx.moveTo(pLeft.x, pLeft.y);
+          ctx.quadraticCurveTo(pMid.x, pMid.y + 6, pRight.x, pRight.y);
+          ctx.stroke();
+
+          ctx.translate(pMid.x + 6, pMid.y + 6);
+          ctx.rotate(dog.accAngle);
+          ctx.fillStyle = '#F6C851';
+          ctx.strokeStyle = breed.outline;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 8, 8.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#FFF5CC';
+          ctx.beginPath();
+          ctx.arc(-2.5, 5.5, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = breed.outline;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-4, 11);
+          ctx.lineTo(4, 11);
+          ctx.stroke();
+        } else if (settings.accessory === 'bandana') {
+          // からくさバンダナ（緑＋白い唐草渦巻き風）
+          ctx.strokeStyle = breed.outline;
+          ctx.lineWidth = 13;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pLeft.x, pLeft.y);
+          ctx.quadraticCurveTo(pMid.x, pMid.y + 5, pRight.x, pRight.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#4D8B55';
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.moveTo(pLeft.x, pLeft.y);
+          ctx.quadraticCurveTo(pMid.x, pMid.y + 5, pRight.x, pRight.y);
+          ctx.stroke();
+
+          // 三角垂れ部分（振り子で揺れる）
+          ctx.translate(pMid.x + 5, pMid.y + 5);
+          ctx.rotate(dog.accAngle * 0.85);
+          ctx.beginPath();
+          ctx.moveTo(-18, -2);
+          ctx.lineTo(18, -2);
+          ctx.quadraticCurveTo(8, 18, 0, 26);
+          ctx.quadraticCurveTo(-8, 18, -18, -2);
+          ctx.closePath();
+          ctx.fillStyle = '#4D8B55';
+          ctx.fill();
+          ctx.strokeStyle = breed.outline;
+          ctx.lineWidth = 3.2;
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+
+          // 白い唐草渦巻き模様
+          ctx.strokeStyle = '#F7F5EE';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(-5, 7, 3.8, 0, Math.PI * 1.6);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(6, 7, 3.8, Math.PI, Math.PI * 2.6);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 15, 2.8, 0, Math.PI * 1.5);
+          ctx.stroke();
+        } else if (settings.accessory === 'ribbon') {
+          // ふんわりリボン（パステルピンク＆クリーム）
+          ctx.strokeStyle = breed.outline;
+          ctx.lineWidth = 11;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pLeft.x, pLeft.y);
+          ctx.quadraticCurveTo(pMid.x, pMid.y + 5, pRight.x, pRight.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#F4A6B8';
+          ctx.lineWidth = 6.5;
+          ctx.beginPath();
+          ctx.moveTo(pLeft.x, pLeft.y);
+          ctx.quadraticCurveTo(pMid.x, pMid.y + 5, pRight.x, pRight.y);
+          ctx.stroke();
+
+          ctx.translate(pMid.x + 6, pMid.y + 7);
+          ctx.rotate(dog.accAngle * 0.9);
+          ctx.fillStyle = '#F4A6B8';
+          ctx.strokeStyle = breed.outline;
+          ctx.lineWidth = 3;
+          ctx.lineJoin = 'round';
+
+          // 左右の羽
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(-18, -10, -20, 12, 0, 5);
+          ctx.bezierCurveTo(20, 12, 18, -10, 0, 0);
+          ctx.fill();
+          ctx.stroke();
+
+          // クリームの結び目
+          ctx.fillStyle = '#FFF5E4';
+          ctx.beginPath();
+          ctx.arc(0, 2, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawEar(earIdx, breed) {
+        const ear = dog.ears[earIdx];
+        const isFront = ear.side === 1;
+        const anchor = getEarAnchorLocal(ear.side);
+
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+
+        ctx.fillStyle = isFront ? breed.earFill : breed.earBack;
+        ctx.strokeStyle = breed.outline;
+        ctx.lineWidth = 4;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+
+        if (breed.earType === 'floppy') {
+          // わたあめのふわふわ垂れ耳
+          const baseDir = ear.side === 1 ? -10 : 12;
+          const tipX = baseDir + ear.stretchX + Math.sin(ear.angle) * 28;
+          const tipY = 42 + ear.stretchY + Math.cos(ear.angle) * 6;
+          const ctrlX = tipX * 0.6 + (ear.side === 1 ? -18 : 18);
+          const ctrlY = tipY * 0.35;
+
+          ctx.beginPath();
+          ctx.moveTo(ear.side === 1 ? 10 : -8, -4);
+          ctx.quadraticCurveTo(ctrlX + (ear.side === 1 ? -10 : 10), ctrlY, tipX - 8, tipY - 6);
+          ctx.quadraticCurveTo(tipX, tipY + 12, tipX + 14, tipY - 4);
+          ctx.quadraticCurveTo(ctrlX * 0.3 + (ear.side === 1 ? 22 : 12), ctrlY + 6, ear.side === 1 ? 14 : 6, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // 柴犬・こーぎーのピンと立った丸みのある三角耳
+          const big = breed.earType === 'corgi';
+          const h = big ? 44 : 34;
+          const w = big ? 21 : 17;
+          const lean = ear.side === 1 ? -7 : 9;
+          const tipX = lean + ear.stretchX + Math.sin(ear.angle) * 24;
+          const tipY = -h + ear.stretchY;
+
+          ctx.beginPath();
+          ctx.moveTo(-w * 0.7, 6);
+          ctx.quadraticCurveTo(tipX - w * 0.45, tipY * 0.5, tipX, tipY);
+          ctx.quadraticCurveTo(tipX + w * 0.55, tipY * 0.5, w * 0.75, 6);
+          ctx.closePath();
+          ctx.fill();
+
+          // 耳の内側（ピンクベージュ等）
+          if (isFront || big) {
+            ctx.fillStyle = breed.earInner;
+            ctx.beginPath();
+            ctx.moveTo(-w * 0.35, 3);
+            ctx.quadraticCurveTo(tipX - w * 0.2, tipY * 0.45, tipX, tipY + 11);
+            ctx.quadraticCurveTo(tipX + w * 0.25, tipY * 0.45, w * 0.35, 3);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          ctx.beginPath();
+          ctx.moveTo(-w * 0.7, 6);
+          ctx.quadraticCurveTo(tipX - w * 0.45, tipY * 0.5, tipX, tipY);
+          ctx.quadraticCurveTo(tipX + w * 0.55, tipY * 0.5, w * 0.75, 6);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawFace(breed) {
+        const leftEyeP = sampleDeform(28, -10);
+        const rightEyeP = sampleDeform(60, -8);
+        const noseP = sampleDeform(46, 5);
+        const leftCheekP = sampleDeform(16, 4);
+        const rightCheekP = sampleDeform(70, 5);
+
+        const chewPuff = dog.expression === 'eating' ? 1 + Math.sin(dog.chewPhase) * 0.25 : 1;
+
+        // 柴犬・くろしばのまろ眉
+        if (breed.eyebrow) {
+          const b1 = sampleDeform(26, -24);
+          const b2 = sampleDeform(58, -22);
+          ctx.fillStyle = breed.eyebrow;
+          ctx.beginPath();
+          ctx.ellipse(b1.x, b1.y, 6.2 * b1.sx, 4 * b1.sy, -0.2, 0, Math.PI * 2);
+          ctx.ellipse(b2.x, b2.y, 6.2 * b2.sx, 4 * b2.sy, 0.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // くろしばのキャメルほっぺ点
+        if (breed.cheekDot) {
+          ctx.fillStyle = breed.cheekDot;
+          ctx.beginPath();
+          ctx.ellipse(leftCheekP.x, leftCheekP.y, 8 * leftCheekP.sx * chewPuff, 5.5 * leftCheekP.sy * chewPuff, 0, 0, Math.PI * 2);
+          ctx.ellipse(rightCheekP.x, rightCheekP.y, 7.5 * rightCheekP.sx * chewPuff, 5 * rightCheekP.sy * chewPuff, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // ほんのりチーク
+          ctx.save();
+          ctx.globalAlpha = clamp(dog.blush * 1.4, 0.4, 1);
+          ctx.fillStyle = breed.cheekColor;
+          ctx.beginPath();
+          ctx.ellipse(leftCheekP.x, leftCheekP.y, 10.5 * leftCheekP.sx * chewPuff, 6.5 * leftCheekP.sy * chewPuff, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(rightCheekP.x, rightCheekP.y, 9.5 * rightCheekP.sx * chewPuff, 6 * rightCheekP.sy * chewPuff, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        const drawEye = (p, isRight) => {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          const eyeStroke = settings.breed === 'kuroshiba' ? '#FFF5E4' : breed.outline;
+          const eyeFill = settings.breed === 'kuroshiba' ? '#1A1412' : breed.outline;
+          ctx.strokeStyle = eyeStroke;
+          ctx.fillStyle = eyeFill;
+          ctx.lineWidth = 3.6;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+
+          if (dog.expression === 'happy' || dog.expression === 'eating') {
+            ctx.beginPath();
+            ctx.arc(0, 3, 6.5, Math.PI * 1.12, Math.PI * 1.88);
+            ctx.stroke();
+          } else if (dog.expression === 'squished') {
+            ctx.beginPath();
+            if (!isRight) {
+              ctx.moveTo(-5.5, -4);
+              ctx.lineTo(4.5, 0);
+              ctx.lineTo(-5.5, 4);
+            } else {
+              ctx.moveTo(5.5, -4);
+              ctx.lineTo(-4.5, 0);
+              ctx.lineTo(5.5, 4);
+            }
+            ctx.stroke();
+          } else if (dog.expression === 'dizzy') {
+            ctx.beginPath();
+            ctx.moveTo(-4.5, -4.5);
+            ctx.lineTo(4.5, 4.5);
+            ctx.moveTo(4.5, -4.5);
+            ctx.lineTo(-4.5, 4.5);
+            ctx.stroke();
+          } else if (dog.expression === 'sleepy') {
+            ctx.beginPath();
+            ctx.arc(0, -1.5, 6, Math.PI * 0.15, Math.PI * 0.85);
+            ctx.stroke();
+          } else if (dog.blinkAmount > 0.65) {
+            ctx.beginPath();
+            ctx.moveTo(-5.5, 0);
+            ctx.lineTo(5.5, 0);
+            ctx.stroke();
+          } else {
+            const r = dog.expression === 'excited' || dog.expression === 'surprised' ? 6.4 : 5.3;
+            const gx = dog.gazeX * 0.65;
+            const gy = dog.gazeY * 0.65;
+            ctx.beginPath();
+            ctx.ellipse(gx, gy, r * p.sx, r * p.sy * (1 - dog.blinkAmount * 0.55), 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(gx - 1.8, gy - 2, dog.expression === 'excited' ? 2.4 : 1.8, 0, Math.PI * 2);
+            ctx.fill();
+            if (dog.expression === 'excited') {
+              ctx.beginPath();
+              ctx.arc(gx + 1.8, gy + 1.6, 1.3, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        };
+
+        drawEye(leftEyeP, false);
+        drawEye(rightEyeP, true);
+
+        // 鼻と口
+        ctx.save();
+        ctx.translate(noseP.x, noseP.y);
+        ctx.fillStyle = breed.outline;
+        ctx.beginPath();
+        ctx.moveTo(-6, -2);
+        ctx.quadraticCurveTo(0, -5.5, 6, -2);
+        ctx.quadraticCurveTo(5, 4, 0, 5.2);
+        ctx.quadraticCurveTo(-5, 4, -6, -2);
+        ctx.fill();
+
+        ctx.strokeStyle = breed.outline;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (dog.expression === 'surprised') {
+          ctx.fillStyle = '#F28B9C';
+          ctx.beginPath();
+          ctx.ellipse(0, 12, 4.5, 5.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (dog.expression === 'eating') {
+          const open = 3 + Math.abs(Math.sin(dog.chewPhase)) * 4;
+          ctx.fillStyle = '#F28B9C';
+          ctx.beginPath();
+          ctx.ellipse(0, 11, 5.5, open, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (dog.expression === 'squished') {
+          ctx.beginPath();
+          ctx.moveTo(-7, 11);
+          ctx.quadraticCurveTo(-3.5, 8, 0, 11);
+          ctx.quadraticCurveTo(3.5, 14, 7, 11);
+          ctx.stroke();
+        } else {
+          if (dog.tongueOut > 0.2 || dog.expression === 'excited') {
+            const tAmt = dog.expression === 'excited' ? 1 : dog.tongueOut;
+            ctx.fillStyle = '#F28B9C';
+            ctx.beginPath();
+            ctx.ellipse(0, 12.5, 4.8 * tAmt, 6.2 * tAmt, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.moveTo(0, 4.8);
+          ctx.lineTo(0, 8.5);
+          ctx.moveTo(-9, 8.5);
+          ctx.quadraticCurveTo(-4.5, 14.5, 0, 8.5);
+          ctx.quadraticCurveTo(4.5, 14.5, 9, 8.5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawDog() {
+        const breed = BREEDS[settings.breed] || BREEDS.akashiba;
+        const sc = getScale();
+        drawShadow();
+
+        ctx.save();
+        const isMoving = hypot(dog.vx, dog.vy) > 20;
+        const bob = isMoving && dog.z === 0 ? Math.abs(Math.sin(dog.walkPhase)) * -5 : 0;
+        ctx.translate(dog.x, dog.y - dog.z + bob);
+        ctx.rotate(dog.tilt + dog.rollAngle);
+        const fx = Math.abs(dog.facing) < 0.08 ? (dog.facing < 0 ? -0.08 : 0.08) : dog.facing;
+        ctx.scale(fx * sc, sc);
+
+        const airborne = dog.z > 10 || pointers.size >= 2;
+        const swingA = airborne
+          ? Math.sin(performance.now() * 0.018) * 0.34
+          : isMoving
+            ? Math.sin(dog.walkPhase) * 0.4
+            : 0;
+        const swingB = -swingA;
+
+        drawTail(breed);
+        drawEar(0, breed);
+        drawLeg(-38, 44, swingB, true, breed);
+        drawLeg(30, 45, swingA, true, breed);
+
+        traceSoftBodyPath(breed.fluffy);
+        ctx.fillStyle = breed.body;
+        ctx.fill();
+
+        // 体の内側クリッピング（お腹影・裏白・マズル・こーぎー胸毛）
+        ctx.save();
+        traceSoftBodyPath(breed.fluffy);
+        ctx.clip();
+
+        ctx.fillStyle = breed.shadow;
+        ctx.beginPath();
+        ctx.ellipse(-6, 48, BODY_RX * 1.15, 36, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (breed.urajiro) {
+          // 裏白（ほっぺ・マズル・お腹）
+          const pBelly = sampleDeform(24, 38);
+          ctx.fillStyle = breed.urajiro;
+          ctx.beginPath();
+          ctx.ellipse(pBelly.x, pBelly.y, 64 * pBelly.sx, 34 * pBelly.sy, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          const pMuzzle = sampleDeform(46, 12);
+          ctx.beginPath();
+          ctx.ellipse(pMuzzle.x, pMuzzle.y, 34 * pMuzzle.sx, 22 * pMuzzle.sy, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (breed.corgiChest) {
+            // こーぎーの白いふわふわ胸毛
+            const pChest = sampleDeform(54, 30);
+            ctx.beginPath();
+            ctx.ellipse(pChest.x, pChest.y, 36 * pChest.sx, 28 * pChest.sy, 0.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        traceSoftBodyPath(breed.fluffy);
+        ctx.strokeStyle = breed.outline;
+        ctx.lineWidth = 4.4;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        drawLeg(-18, 48, swingA, false, breed);
+        drawLeg(48, 46, swingB, false, breed);
+        drawAccessory(breed);
+        drawFace(breed);
+        drawEar(1, breed);
+
+        ctx.restore();
+      }
+
+      function drawTreats() {
+        for (const t of treats) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(74, 55, 40, 0.14)';
+          const sh = clamp(1 - t.z / 160, 0.4, 1);
+          ctx.beginPath();
+          ctx.ellipse(t.x, t.y + 10, 18 * sh, 6 * sh, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          ctx.save();
+          ctx.translate(t.x, t.y - t.z);
+          ctx.rotate(t.rot);
+          const shrink = t.state === 'eating' ? clamp(1 - t.chewTimer / 1.4, 0.2, 1) : 1;
+          ctx.scale(shrink, shrink);
+
+          ctx.strokeStyle = '#4A3728';
+          ctx.lineWidth = 3;
+          ctx.lineJoin = 'round';
+
+          if (t.type === 'bone') {
+            ctx.fillStyle = '#F2C98A';
+            ctx.beginPath();
+            ctx.roundRect(-14, -6, 28, 12, 4);
+            ctx.fill();
+            ctx.stroke();
+            const knobs = [[-14, -6], [-14, 6], [14, -6], [14, 6]];
+            for (const [kx, ky] of knobs) {
+              ctx.beginPath();
+              ctx.arc(kx, ky, 6.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+            ctx.fillStyle = '#F2C98A';
+            ctx.fillRect(-13, -4.5, 26, 9);
+          } else if (t.type === 'kibble') {
+            ctx.fillStyle = '#A86A3D';
+            const pts = [[-8, 3], [8, 4], [0, -6]];
+            for (const [kx, ky] of pts) {
+              ctx.beginPath();
+              ctx.ellipse(kx, ky, 7.5, 6, 0.3, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+          } else if (t.type === 'sweetpotato') {
+            // ほくほく焼きいも
+            ctx.fillStyle = '#9E476A';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 19, 10, -0.15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // 割れた黄色い断面
+            ctx.fillStyle = '#F6D35E';
+            ctx.beginPath();
+            ctx.ellipse(11, -1, 7, 8, 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            // いちごケーキ
+            ctx.fillStyle = '#FFF7EA';
+            ctx.beginPath();
+            ctx.roundRect(-15, -4, 30, 16, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#F5B8C2';
+            ctx.fillRect(-14, 2, 28, 4);
+            ctx.fillStyle = '#E55B64';
+            ctx.beginPath();
+            ctx.arc(0, -10, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      function drawBall() {
+        if (!ball.active) return;
+
+        if (ball.state !== 'carried') {
+          const sh = clamp(1 - ball.z / 240, 0.35, 1);
+          ctx.save();
+          ctx.fillStyle = `rgba(74, 55, 40, ${0.16 * sh})`;
+          ctx.beginPath();
+          ctx.ellipse(ball.x, ball.y + ball.r * 0.85, ball.r * 0.95 * sh, ball.r * 0.34 * sh, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(ball.x, ball.y - ball.z);
+        ctx.rotate(ball.rot);
+
+        ctx.fillStyle = '#C9E265';
+        ctx.strokeStyle = '#4A3728';
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, ball.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(-ball.r * 0.92, 0, ball.r * 0.88, -0.9, 0.9);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ball.r * 0.92, 0, ball.r * 0.88, Math.PI - 0.9, Math.PI + 0.9);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, ball.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawEffects() {
+        for (const r of touchRings) {
+          const a = 1 - r.life / r.maxLife;
+          ctx.save();
+          ctx.strokeStyle = r.color;
+          ctx.globalAlpha = a;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        for (const p of pointers.values()) {
+          if (!p.hitDog && p.role !== 'ball') continue;
+          ctx.save();
+          ctx.strokeStyle = p.role === 'pinch' || p.role === 'ear' ? 'rgba(224, 109, 83, 0.55)' : 'rgba(255, 255, 255, 0.72)';
+          ctx.fillStyle = p.role === 'pinch' || p.role === 'ear' ? 'rgba(224, 109, 83, 0.14)' : 'rgba(255, 255, 255, 0.18)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        for (const pt of particles) {
+          const a = clamp(1 - pt.life / pt.maxLife, 0, 1);
+          ctx.save();
+          ctx.globalAlpha = a;
+          ctx.translate(pt.x, pt.y);
+
+          if (pt.type === 'heart') {
+            const s = pt.size * (0.75 + 0.35 * Math.sin((pt.life / pt.maxLife) * Math.PI));
+            ctx.fillStyle = pt.color;
+            ctx.beginPath();
+            ctx.moveTo(0, s * 0.35);
+            ctx.bezierCurveTo(-s, -s * 0.45, -s * 0.55, -s * 1.1, 0, -s * 0.35);
+            ctx.bezierCurveTo(s * 0.55, -s * 1.1, s, -s * 0.45, 0, s * 0.35);
+            ctx.fill();
+          } else if (pt.type === 'sparkle') {
+            const s = pt.size * a;
+            ctx.rotate(pt.rot);
+            ctx.fillStyle = pt.color;
+            ctx.beginPath();
+            for (let k = 0; k < 4; k++) {
+              const ang = (k * Math.PI) / 2;
+              ctx.lineTo(Math.cos(ang) * s * 1.3, Math.sin(ang) * s * 1.3);
+              ctx.lineTo(Math.cos(ang + Math.PI / 4) * s * 0.38, Math.sin(ang + Math.PI / 4) * s * 0.38);
+            }
+            ctx.closePath();
+            ctx.fill();
+          } else if (pt.type === 'crumb') {
+            ctx.fillStyle = pt.color;
+            ctx.beginPath();
+            ctx.arc(0, 0, pt.size, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (pt.type === 'zzz') {
+            ctx.font = '800 15px "Hiragino Maru Gothic ProN", sans-serif';
+            ctx.fillStyle = pt.color;
+            ctx.fillText('Zzz', 0, 0);
+          } else if (pt.type === 'dust') {
+            ctx.fillStyle = pt.color;
+            ctx.beginPath();
+            ctx.arc(0, 0, pt.size * (0.6 + (pt.life / pt.maxLife) * 0.7), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        for (const t of popTexts) {
+          const progress = t.life / t.maxLife;
+          const a = progress < 0.6 ? 1 : 1 - (progress - 0.6) / 0.4;
+          ctx.save();
+          ctx.globalAlpha = clamp(a, 0, 1);
+          ctx.translate(t.x, t.y);
+          ctx.rotate(t.rot);
+          ctx.scale(t.scale, t.scale);
+          ctx.font = '800 18px "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 5;
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = 'rgba(255, 252, 245, 0.94)';
+          ctx.strokeText(t.text, 0, 0);
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.text, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      function render() {
+        drawBackground();
+        drawTreats();
+        if (ball.active && ball.state !== 'carried' && ball.y < dog.y) drawBall();
+        drawDog();
+        if (ball.active && (ball.state === 'carried' || ball.y >= dog.y)) drawBall();
+        drawEffects();
+      }
+
+      /* ===================================================================
+         12. メインループ起動（window.onload）
+         =================================================================== */
+      let lastFrameTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastFrameTime) / 1000, 0.033);
+        lastFrameTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      window.onload = () => {
+        resizeCanvas();
+        dog.x = viewW * 0.5;
+        dog.y = viewH * 0.5;
+        dog.targetX = dog.x;
+        dog.targetY = dog.y;
+        lastFrameTime = performance.now();
+        requestAnimationFrame(loop);
+      };
+    })();
+  </script>
 </body>
 </html>
